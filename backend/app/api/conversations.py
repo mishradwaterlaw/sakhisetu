@@ -17,7 +17,7 @@ from app.models.communications import (
 from app.models.governance import CommsLog
 from app.models.intake import InboundMessage, Order
 from app.models.people import Member, Party
-from app.services.conversations import insert_for, link_order
+from app.services.conversations import add_participant, conversation_id, insert_for, link_order
 
 router = APIRouter(prefix="/api/leader/shgs/{shg_id}/communications", tags=["communications"])
 
@@ -33,6 +33,30 @@ def scoped_thread(
     if not thread or thread.shg_id != leader.shg_id:
         raise HTTPException(404, "Conversation not found")
     return thread
+
+
+@router.put("/members/{member_id}/conversation")
+def open_member_conversation(
+    member_id: str, leader: Member = Depends(require_group_leader), db: Session = Depends(get_db),
+):
+    member = db.scalar(select(Member).where(Member.id == member_id, Member.shg_id == leader.shg_id,
+                                            Member.is_active.is_(True)))
+    if not member:
+        raise HTTPException(404, "Member not found")
+    channel = member.default_channel
+    if channel not in ("whatsapp_smartphone", "basic_phone_voice"):
+        raise HTTPException(422, "Member has no direct messaging channel")
+    existing = db.scalar(select(Conversation.id).join(ConversationParticipant).where(
+        Conversation.shg_id == leader.shg_id, Conversation.kind == "member", Conversation.channel == channel,
+        ConversationParticipant.member_id == member.id))
+    if existing:
+        return {"id": existing}
+    thread_id = conversation_id(leader.shg_id, channel, "member/" + member.id)
+    db.execute(insert_for(db, Conversation).values(id=thread_id, shg_id=leader.shg_id, channel=channel,
+               title=member.name, kind="member").on_conflict_do_nothing())
+    add_participant(db, thread_id, member)
+    db.commit()
+    return {"id": thread_id}
 
 
 @router.get("/conversations")
@@ -64,8 +88,9 @@ def inbox(
     )
     query = (
         select(Conversation, Message, records.c.unread, records.c.review, records.c.tasks, records.c.orders, records.c.general)
-        .join(records, records.c.conversation_id == Conversation.id)
-        .join(Message, Message.position == records.c.latest)
+        .outerjoin(records, records.c.conversation_id == Conversation.id)
+        .outerjoin(Message, Message.position == records.c.latest)
+        .where(Conversation.shg_id == leader.shg_id)
     )
     term = q.strip().lower()
     if term:
@@ -95,14 +120,14 @@ def inbox(
 
     conversations = []
     for thread, last, unread_count, review_count, tasks, orders, general in db.execute(
-        query.order_by(Message.created_at.desc(), Message.position.desc())
+        query.order_by(Message.created_at.desc().nulls_last(), Message.position.desc(), Conversation.title, Conversation.id)
     ):
         codes = linked_codes.get(thread.id, [])
         topics = (("tasks", tasks), ("orders", orders or codes), ("general", general))
         conversations.append({
             "id": thread.id, "title": thread.title, "kind": thread.kind, "channel": thread.channel,
-            "is_demo": thread.is_demo, "preview": last.body, "latest": last.position,
-            "updated_at": stamp(last.created_at), "unread": unread_count, "needs_review": bool(review_count),
+            "is_demo": thread.is_demo, "preview": last.body if last else "", "latest": last.position if last else 0,
+            "updated_at": stamp(last.created_at) if last else None, "unread": unread_count or 0, "needs_review": bool(review_count),
             "order_codes": codes, "topics": [name for name, present in topics if present],
         })
     return {"conversations": conversations}

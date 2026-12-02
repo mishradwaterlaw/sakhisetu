@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Copy, Scale, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api";
-import { useI18n, type TranslationKey } from "../i18n";
+import { liveStatusKeys, stepLabelKeys, useI18n } from "../i18n";
 import { humanize, type OrderDetail } from "../workspace";
 import { Button } from "./ui/button";
 import { Card, CardHeader, CardTitle } from "./ui/card";
@@ -111,13 +111,6 @@ export function ManualOrderForm({
   );
 }
 
-const liveStatusKeys: Record<string, TranslationKey> = {
-  NOT_STARTED: "liveNOT_STARTED",
-  IN_PROGRESS: "liveIN_PROGRESS",
-  BLOCKED: "liveBLOCKED",
-  SUBMITTED: "liveSUBMITTED",
-};
-
 export function LiveMemberTrackingTable({
   rows,
   loading,
@@ -220,12 +213,6 @@ export function LiveMemberTrackingTable({
     </Card>
   );
 }
-
-const stepLabelKeys: Record<string, TranslationKey> = {
-  cut: "stepCut",
-  stitch: "stepStitch",
-  check_and_pack: "stepCheckAndPack",
-};
 
 export function SideBySideQCQueue({
   orderId,

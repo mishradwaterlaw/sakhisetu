@@ -9,7 +9,7 @@ export type Conversation = {
   kind: string;
   is_demo: boolean;
   preview: string;
-  updated_at: string;
+  updated_at: string | null;
   latest: number;
   unread: number;
   needs_review: boolean;

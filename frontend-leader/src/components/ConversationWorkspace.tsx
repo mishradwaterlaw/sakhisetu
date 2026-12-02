@@ -416,6 +416,7 @@ export function ConversationWorkspace({
               {older ? t("loadingEllipsis") : t("earlierMessages")}
             </button>
           )}
+          {data?.messages.length === 0 && <p className="comm-muted">{t("emptyThread")}</p>}
           {data?.messages.map((m, i, all) => {
             const outgoing = m.direction === "outgoing";
             const dayLabels = { today: t("today"), yesterday: t("yesterday") };

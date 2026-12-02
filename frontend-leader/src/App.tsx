@@ -377,6 +377,8 @@ export default function App() {
                 )}
                 {page === "communications" && (
                   <Communications
+                    key={route.id}
+                    initialId={route.id}
                     orders={dash.orders}
                     shgId={dash.shg.id}
                     leaderId={leaderId}
@@ -419,15 +421,15 @@ export default function App() {
                   </div>
                 )}
                 {page === "members" && (
-                  <div className="page-stack">
-                    <div className="page-heading">
-                      <div>
-                        <h1>{t("navMembers")}</h1>
-                        <p>{t("membersSubtitle")}</p>
-                      </div>
-                    </div>
-                    <MemberView key={route.id} initialId={route.id} members={dash.members} />
-                  </div>
+                  <MemberView
+                    dash={dash}
+                    leaderId={leaderId}
+                    selectedId={route.id}
+                    onRegistered={(id) => {
+                      navigate("members", id);
+                      afterChange(t("memberRegistered"));
+                    }}
+                  />
                 )}
                 {page === "cafe" && (
                   <div className="page-stack">

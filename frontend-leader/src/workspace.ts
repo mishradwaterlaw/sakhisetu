@@ -28,6 +28,7 @@ export interface DashboardData {
     id: string;
     name: string;
     role: string;
+    created_at: string;
     preferred_language: string;
     default_channel: string;
     skills?: string[];

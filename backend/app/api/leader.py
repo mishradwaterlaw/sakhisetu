@@ -1,13 +1,16 @@
 """Leader operations API: quarantine onboarding, order review, CP-SAT planner, QC, recovery, payout, usage (§4-§11)."""
 
-from datetime import datetime
+from datetime import datetime, timezone
+import re
+from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import ActorContext, get_optional_actor, require_group_leader
-from app.services.conversations import project_inbound
+from app.models.communications import Conversation, ConversationMessage, ConversationParticipant
+from app.services.conversations import insert_for, project_inbound
 from app.database import get_db
 from app.models.governance import AgentEvent, Approval
 from app.models.intake import ExtractedField, InboundMessage, Order
@@ -259,6 +262,7 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
                 "id": m.id,
                 "name": m.name,
                 "role": m.role,
+                "created_at": (m.created_at if m.created_at.tzinfo else m.created_at.replace(tzinfo=timezone.utc)).isoformat(),
                 "preferred_language": m.preferred_language,
                 "default_channel": m.default_channel,
                 "skills": m.skills,
@@ -278,6 +282,96 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
         },
         "usage_summary": usage,
     }
+
+
+def canonical_member_phone(value: str) -> str:
+    phone = re.sub(r"[\s().-]", "", value)
+    if re.fullmatch(r"[0-9]{10}", phone):
+        phone = "+91" + phone
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
+        raise ValueError("Enter a 10-digit Indian number or include the country code")
+    return phone
+
+
+class RegisterMemberIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    phone: str
+    preferred_language: Literal["en", "kn", "hi"]
+    default_channel: Literal["whatsapp_smartphone", "basic_phone_voice", "janai_cafe"] = "basic_phone_voice"
+    skills: list[str] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
+    available_minutes_per_day: int = Field(default=240, ge=0, le=1440)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("phone")
+    @classmethod
+    def canonical_phone(cls, value: str) -> str:
+        return canonical_member_phone(value)
+
+    @field_validator("skills", "tools")
+    @classmethod
+    def clean_capabilities(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(value.strip().lower().replace(" ", "_") for value in values if value.strip()))
+
+
+@router.post("/shgs/{shg_id}/members", status_code=201)
+def register_member(
+    body: RegisterMemberIn, leader: Member = Depends(require_group_leader), db: Session = Depends(get_db),
+):
+    # Older onboarding records may use the domestic spelling of an Indian phone.
+    if body.phone.startswith("+91") and len(body.phone) == 13:
+        domestic_hash = blind_index(body.phone[3:])
+        if db.scalar(select(Member.id).where(Member.phone_hash == domestic_hash)):
+            raise HTTPException(409, "Phone number already registered")
+    member_id = db.scalar(
+        insert_for(db, Member).values(
+            shg_id=leader.shg_id, name=body.name, role="member", phone_enc=body.phone,
+            phone_hash=blind_index(body.phone), preferred_language=body.preferred_language,
+            default_channel=body.default_channel, skills=body.skills, tools=body.tools,
+            available_minutes_per_day=body.available_minutes_per_day,
+        ).on_conflict_do_nothing(index_elements=["phone_hash"]).returning(Member.id)
+    )
+    if member_id is None:
+        raise HTTPException(409, "Phone number already registered")
+    db.commit()
+    return {"member_id": member_id}
+
+
+@router.get("/shgs/{shg_id}/members/{member_id}")
+def get_member_work_profile(
+    member_id: str, leader: Member = Depends(require_group_leader), db: Session = Depends(get_db),
+):
+    member = db.scalar(select(Member).where(
+        Member.id == member_id, Member.shg_id == leader.shg_id, Member.is_active.is_(True)
+    ))
+    if member is None:
+        raise HTTPException(404, "Member not found")
+    work = db.execute(
+        select(TaskAssignment.id, Order.id.label("order_id"), Order.order_code, Task.step_name,
+               TaskAssignment.assigned_units, TaskAssignment.passed_units, TaskAssignment.status)
+        .join_from(TaskAssignment, Order, Order.id == TaskAssignment.order_id)
+        .join(Task, (Task.id == TaskAssignment.task_id) & (Task.order_id == Order.id))
+        .where(TaskAssignment.member_id == member_id, Order.shg_id == leader.shg_id,
+               TaskAssignment.assigned_units > 0)
+        .order_by(TaskAssignment.created_at.desc(), TaskAssignment.id.desc()).limit(3)
+    ).mappings().all()
+    threads = db.execute(
+        select(Conversation.channel, Conversation.id)
+        .join(ConversationParticipant).outerjoin_from(Conversation, ConversationMessage)
+        .where(Conversation.shg_id == leader.shg_id, Conversation.kind == "member",
+               ConversationParticipant.member_id == member_id)
+        .group_by(Conversation.channel, Conversation.id)
+        .order_by(func.max(ConversationMessage.created_at).desc().nulls_last(), func.max(ConversationMessage.position).desc())
+    ).all()
+    by_channel = {}
+    for channel, thread_id in threads:
+        by_channel.setdefault(channel, thread_id)
+    return {"recent_assignments": work, "conversation_id": threads[0].id if threads else None,
+            "conversations_by_channel": by_channel}
 
 
 @router.get("/shgs/{shg_id}/communications")

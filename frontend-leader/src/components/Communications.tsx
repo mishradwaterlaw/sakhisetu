@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Inbox as InboxIcon,
   Megaphone,
@@ -314,6 +314,7 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
 }
 
 export function Communications({
+  initialId,
   shgId,
   leaderId,
   orders,
@@ -325,30 +326,45 @@ export function Communications({
   orders: Order[];
   openOrder: (id: string) => void;
   onChange: (message: string) => void;
+  initialId: string | null;
 }) {
   const { lang, t, tData } = useI18n();
-  const [channel, setChannel] = useState(whatsapp);
+  const [channel, setChannel] = useState(initialId ? "other" : whatsapp);
   const [other, setOther] = useState("all");
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialId || "");
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [commsTick, setCommsTick] = useState(0);
   const small = useSmallScreen();
   const inbox = useInbox(shgId, leaderId, query);
+  const pendingThread = useRef(initialId);
+  useEffect(() => {
+    if (!pendingThread.current) return;
+    const thread = inbox.threads.find(item => item.id === pendingThread.current);
+    if (!thread) return;
+    pendingThread.current = null;
+    if (thread.channel === whatsapp || thread.channel === "basic_phone_voice") {
+      setChannel(thread.channel);
+    } else {
+      setChannel("other");
+      setOther(["janai_cafe", "leader_manual"].includes(thread.channel) ? thread.channel : "all");
+    }
+  }, [inbox.threads]);
   const source = channel === "other" ? other : channel;
   const visible = inbox.threads.filter(
     (t) =>
       (source === "all" || (source === "review" ? t.needs_review : t.channel === source)) &&
       (filter === "All" || t.topics.includes(filter.toLowerCase())),
   );
-  const current = visible.find((t) => t.id === selected) || (!small ? visible[0] : undefined);
+  const current = visible.find((t) => t.id === selected) || (!small && !(initialId && selected === initialId) ? visible[0] : undefined);
   const currentId = current?.id;
   useEffect(() => {
     if (!small && currentId) setSelected(currentId);
   }, [small, currentId]);
   const threadOpen = Boolean(small && current);
   function switchChannel(value: string) {
+    pendingThread.current = null;
     setChannel(value);
     setFilter("All");
     setQuery("");
@@ -467,7 +483,7 @@ export function Communications({
                     </p>
                   ) : visible.length ? (
                     visible.map((thread, i) => {
-                      const dayStr = day(thread.updated_at, lang, { today: t("today"), yesterday: t("yesterday") });
+                      const dayStr = thread.updated_at && day(thread.updated_at, lang, { today: t("today"), yesterday: t("yesterday") });
                       return (
                         <button
                           id={`thread-${thread.id}`}
@@ -479,12 +495,12 @@ export function Communications({
                           <Avatar title={thread.title} tone={i} />
                           <span className="comm-row-content">
                             <strong>{tData(thread.title)}</strong>
-                            <small>{tData(thread.preview)}</small>
+                            <small>{thread.latest ? tData(thread.preview) : t("emptyThread")}</small>
                           </span>
                           <span className="comm-row-meta">
-                            <time>
+                            {thread.updated_at && <time>
                               {dayStr === t("today") ? time(thread.updated_at, lang) : dayStr}
-                            </time>
+                            </time>}
                             {thread.unread > 0 && (
                               <span className="comm-unread" aria-label={t("unreadLabel", { count: thread.unread })}>
                                 {thread.unread}
