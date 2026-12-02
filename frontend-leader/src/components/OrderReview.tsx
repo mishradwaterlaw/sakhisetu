@@ -306,7 +306,7 @@ export function OrderReview({
                                       await apiFetch(`/api/leader/orders/${order.id}/approve-pricing`, {
                                         method: "POST",
                                         body: JSON.stringify({
-                                          leader_id: leaderId,
+
                                           agreed_price_per_unit_inr: agreedPrice,
                                         }),
                                       });
@@ -327,7 +327,7 @@ export function OrderReview({
                             runAction(async () => {
                               await apiFetch(`/api/leader/orders/${orderDetail.order.id}/confirm`, {
                                 method: "POST",
-                                body: JSON.stringify({ leader_id: leaderId }),
+                                body: JSON.stringify({}),
                               });
                               await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, {
                                 method: "POST",
@@ -420,7 +420,7 @@ export function OrderReview({
                               await apiFetch(`/api/leader/orders/${orderDetail.order.id}/approve-allocation`, {
                                 method: "POST",
                                 body: JSON.stringify({
-                                  leader_id: leaderId,
+
                                   overrides: overridesPayload,
                                   new_assignments: newAssignmentsPayload,
                                 }),
@@ -452,7 +452,7 @@ export function OrderReview({
                                     runAction(async () => {
                                       await apiFetch(`/api/leader/orders/${orderDetail.order.id}/decline`, {
                                         method: "POST",
-                                        body: JSON.stringify({ leader_id: leaderId }),
+                                        body: JSON.stringify({}),
                                       });
                                     }, t("declineOrder"))
                                   }
@@ -997,7 +997,7 @@ export function OrderReview({
                                 await apiFetch(`/api/leader/blockers/${b.id}/approve-recovery`, {
                                   method: "POST",
                                   body: JSON.stringify({
-                                    leader_id: leaderId,
+
                                     recovery_option_id: opt.id,
                                   }),
                                 });

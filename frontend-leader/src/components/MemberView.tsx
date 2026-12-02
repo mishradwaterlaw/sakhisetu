@@ -9,8 +9,8 @@ import { RegisterMember } from "./RegisterMember";
 import "./members.css";
 
 const mobileQuery = "(max-width: 760px)";
-export function MemberView({ dash, leaderId, selectedId, onRegistered }: {
-  dash: DashboardData; leaderId: string; selectedId: string | null; onRegistered: (id: string) => void;
+export function MemberView({ dash, selectedId, onRegistered }: {
+  dash: DashboardData; selectedId: string | null; onRegistered: (id: string) => void;
 }) {
   const { t, tData, lang } = useI18n();
   const [tab, setTab] = useState("all");
@@ -80,7 +80,7 @@ export function MemberView({ dash, leaderId, selectedId, onRegistered }: {
     <div className={`page-stack members-page ${showProfile ? "show-profile" : ""}`}>
       <header className="page-heading">
         <div><h1>{t("navMembers")}</h1><p>{tData(dash.shg.name)}</p></div>
-        <RegisterMember shg={dash.shg} leaderId={leaderId} onRegistered={id => {
+        <RegisterMember shg={dash.shg} onRegistered={id => {
           setTab("all"); resetFilters(); onRegistered(id);
         }} />
       </header>
@@ -89,14 +89,14 @@ export function MemberView({ dash, leaderId, selectedId, onRegistered }: {
           <span><Icon size={20} /></span><div><h2>{label}</h2><strong>{count}</strong></div>
         </Card>)}
       </div>
-      <div className="members-layout">
-        <Tabs className="member-directory" value={tab} onValueChange={switchTab}>
-          <TabsList className="directory-tabs" aria-label={t("navMembers")}>
-            <TabsTrigger value="all">{t("allMembers")} <span>{dash.members.length}</span></TabsTrigger>
-            <TabsTrigger value="skills">{t("memberSkills")}</TabsTrigger>
-            <TabsTrigger value="recent">{t("recentJoins")}</TabsTrigger>
-          </TabsList>
-          <TabsContent value={tab} className="directory-card">
+      <Tabs value={tab} onValueChange={switchTab}>
+        <TabsList className="directory-tabs" aria-label={t("navMembers")}>
+          <TabsTrigger value="all">{t("allMembers")} <span>{dash.members.length}</span></TabsTrigger>
+          <TabsTrigger value="skills">{t("memberSkills")}</TabsTrigger>
+          <TabsTrigger value="recent">{t("recentJoins")}</TabsTrigger>
+        </TabsList>
+        <div className="members-layout">
+          <TabsContent value={tab} className="member-directory directory-card">
             {tab === "skills" ? <div className="skill-directory">
               {skills.length ? skills.map(s => <button key={s} onClick={() => { setTab("all"); setSkill(s); }}>
                 <Wrench size={17} /><strong>{tData(s).replaceAll("_", " ")}</strong>
@@ -140,9 +140,9 @@ export function MemberView({ dash, leaderId, selectedId, onRegistered }: {
               </div>}
             </>}
           </TabsContent>
-        </Tabs>
-        {selected && <MemberProfile key={selected.id} member={selected} shg={dash.shg} leaderId={leaderId} back={listRoute} />}
-      </div>
+          {selected && <MemberProfile key={selected.id} member={selected} shg={dash.shg} back={listRoute} />}
+        </div>
+      </Tabs>
     </div>
   );
 }

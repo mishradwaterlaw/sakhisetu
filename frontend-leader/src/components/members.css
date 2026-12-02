@@ -90,11 +90,6 @@
   .member-search { flex-basis: 100%; }
   .directory-filters select { flex: 1 1 0; }
 }
-@media (min-width: 761px) {
-  .members-layout { row-gap: 0; }
-  .member-directory { grid-column: 1; grid-row: 1 / span 2; display: grid; grid-template-rows: subgrid; align-items: start; align-self: stretch; }
-  .member-profile { grid-column: 2; grid-row: 2; }
-}
 @media (max-width: 760px) {
   .member-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .member-metric { padding: 12px; gap: 9px; }
@@ -105,5 +100,5 @@
   .directory-tabs { gap: 0; }
   .directory-tabs button { padding-inline: 8px; }
   .member-back { display: flex; width: fit-content; }
-  .show-profile .member-metrics, .show-profile .member-directory { display: none; }
+  .show-profile .member-metrics, .show-profile .directory-tabs, .show-profile .member-directory { display: none; }
 }

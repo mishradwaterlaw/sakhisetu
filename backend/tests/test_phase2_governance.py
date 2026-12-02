@@ -146,7 +146,10 @@ def test_qc_decision_enforces_rotating_committee_membership(client, db_session):
     outsiders = [m.id for m in members if m.id not in rot.selected_member_ids]
     assert outsiders, "Expected at least one SHG member outside the 2-member rotation"
 
-    # Non-committee reviewer must be rejected with 403
+    leader = next(m for m in members if m.role == "leader")
+    rot.selected_member_ids = [m.id for m in members if m.id not in (worker.id, leader.id)][:2]
+    db_session.commit()
+    # A leader outside the rotation cannot submit another committee member’s decision.
     bad = client.post(
         f"/api/leader/orders/{order.id}/qc",
         json={
@@ -158,7 +161,9 @@ def test_qc_decision_enforces_rotating_committee_membership(client, db_session):
     )
     assert bad.status_code == 403
 
-    # Selected rotating committee member succeeds
+    rot.selected_member_ids = [leader.id]
+    db_session.commit()
+    # A leader who is selected can record her own decision.
     good = client.post(
         f"/api/leader/orders/{order.id}/qc",
         json={

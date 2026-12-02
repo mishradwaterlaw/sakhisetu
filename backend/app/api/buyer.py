@@ -58,11 +58,11 @@ def list_buyer_orders(
                 group_qc_flagged_units,
                 updated_at
             FROM buyer_order_summary_v
-            WHERE buyer_party_id = :buyer_id
+            WHERE buyer_party_id = :buyer_id AND (CAST(:shg AS VARCHAR) IS NULL OR shg_id = :shg)
             ORDER BY updated_at DESC
             """
         ),
-        {"buyer_id": actor.party_id},
+        {"shg": actor.shg_id, "buyer_id": actor.party_id},
     ).mappings().all()
 
     orders = []
@@ -98,10 +98,10 @@ def get_buyer_order_detail(
                 created_at,
                 updated_at
             FROM buyer_order_summary_v
-            WHERE order_id = :order_id AND buyer_party_id = :buyer_id
+            WHERE order_id = :order_id AND buyer_party_id = :buyer_id AND (CAST(:shg AS VARCHAR) IS NULL OR shg_id = :shg)
             """
         ),
-        {"order_id": order_id, "buyer_id": actor.party_id},
+        {"order_id": order_id, "shg": actor.shg_id, "buyer_id": actor.party_id},
     ).mappings().first()
 
     if not row:
@@ -123,7 +123,7 @@ def submit_buyer_revised_offer(
     db: Session = Depends(get_db),
 ):
     order = db.get(Order, order_id)
-    if not order or order.buyer_party_id != actor.party_id:
+    if not order or order.buyer_party_id != actor.party_id or (actor.shg_id and order.shg_id != actor.shg_id):
         raise HTTPException(status_code=404, detail="Order not found for this buyer")
     if body.offered_price_per_unit_inr <= 0:
         raise HTTPException(status_code=400, detail="offered_price_per_unit_inr must be positive")

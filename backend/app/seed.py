@@ -3,6 +3,8 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.auth import GroupBuyer
+from app.models.intake import InboundMessage, Order
 from app.models.catalogue import Material, PriceModel, Product, TaskTemplate, TemplateRequirement, Tool
 from app.models.people import Federation, Member, Party, SHG
 from app.models.planning import Inventory
@@ -10,12 +12,21 @@ from app.security import blind_index
 from app.services.demo_conversations import seed_demo_conversations
 
 
+def demo_order(db: Session):
+    return db.scalar(select(Order).join(InboundMessage, Order.source_message_id == InboundMessage.id)
+                     .join(Party, Order.buyer_party_id == Party.id)
+                     .where(InboundMessage.provider_message_id == "seed-demo-msg-1",
+                            Party.phone_hash == blind_index("+919900000099"))
+                     .order_by(Order.created_at))
+
+
 def seed_demo_data(db: Session) -> dict:
-    existing = db.scalar(select(SHG).where(SHG.name == "Kaveri Mahila Sangha"))
+    sample = demo_order(db)
+    existing = db.get(SHG, sample.shg_id) if sample else None
     if existing:
         seed_demo_conversations(db, existing)
         db.commit()
-        buyer = db.scalar(select(Party).where(Party.party_type == "buyer"))
+        buyer = db.get(Party, sample.buyer_party_id)
         leader = db.scalar(select(Member).where(Member.shg_id == existing.id, Member.role == "leader"))
         return {
             "shg_id": existing.id,
@@ -72,6 +83,9 @@ def seed_demo_data(db: Session) -> dict:
         preferred_language="en",
     )
     db.add(buyer)
+    db.flush()
+
+    db.add(GroupBuyer(shg_id=shg.id, party_id=buyer.id))
     db.flush()
 
     t_scissors = Tool(name="scissors")

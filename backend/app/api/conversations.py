@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_group_leader
+from app.api.access import group_access as require_group_leader
 from app.database import get_db
 from app.models.catalogue import Product
 from app.models.communications import (

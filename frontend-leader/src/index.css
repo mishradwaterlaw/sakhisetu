@@ -1176,7 +1176,7 @@ nav a[aria-current="page"] {
     width: 42%;
     right: 0;
   }
-  .profile > div,
+  .profile-label,
   .global-search span,
   .global-search kbd {
     display: none;
@@ -1440,3 +1440,29 @@ nav a[aria-current="page"] {
 .payout-row {
   overflow-wrap: anywhere;
 }
+
+.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; background: var(--bg-surface-muted); }
+.auth-card { width: min(100%, 28rem); padding: clamp(1.25rem, 5vw, 2.5rem); background: var(--bg-surface); border: 1px solid var(--border-neutral); border-radius: 1rem; }
+.auth-card header, .auth-card strong { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.auth-card header img { width: 2rem; }
+.auth-card h1 { font-size: 1.65rem; margin: 1.5rem 0 1rem; }
+.auth-card form, .auth-card label { display: grid; gap: .4rem; }
+.auth-card form { gap: .85rem; }
+.auth-card input, .auth-card select { padding: .55rem; border: 1px solid var(--border-neutral); border-radius: .4rem; background: var(--bg-surface); }
+.auth-primary { padding: .7rem; background: var(--brand); color: white; border-radius: .4rem; }
+.auth-alternate, .auth-signout { color: var(--brand); text-decoration: underline; }
+.auth-alternate { margin-top: 1rem; }
+.auth-card [role=alert] { color: #a12626; }
+
+.account-menu { position: relative; }
+.account-menu .profile { cursor: pointer; text-align: left; }
+.account-options { position: absolute; top: calc(100% + .65rem); right: 0; min-width: 10rem; padding: .3rem; background: var(--bg-surface); border: 1px solid var(--border-neutral); border-radius: .65rem; box-shadow: 0 6px 20px #34162618; z-index: 25; }
+.account-options button { display: flex; align-items: center; gap: .7rem; width: 100%; padding: .65rem .8rem; border-radius: .4rem; text-align: left; }
+.account-options button:hover, .account-options button:focus-visible { background: var(--bg-surface-muted); color: var(--brand); }
+.account-dialog h3 { font-weight: 600; font-size: 1rem; margin: 1.1rem 0 .5rem; }
+.account-section, .account-actions { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin: 1rem 0 .5rem; }
+.account-section h3 { margin: 0; }
+.account-actions { justify-content: flex-end; }
+.account-info > div { display: grid; grid-template-columns: minmax(6rem, 2fr) 3fr; gap: .75rem; padding: .45rem 0; border-bottom: 1px solid var(--border-neutral); font-size: .875rem; }
+.account-info dt { color: var(--text-secondary); }
+.account-info dd { overflow-wrap: anywhere; }

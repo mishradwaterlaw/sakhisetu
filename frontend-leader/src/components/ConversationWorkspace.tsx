@@ -460,7 +460,6 @@ export function ConversationWorkspace({
                     {m.quarantined && m.inbound_id && (
                       <OnboardBuyer
                         messageId={m.inbound_id}
-                        leaderId={leaderId}
                         onComplete={() => {
                           refresh();
                           setRevision((n) => n + 1);

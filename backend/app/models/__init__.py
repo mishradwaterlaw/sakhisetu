@@ -1,5 +1,6 @@
 """Export all SQLAlchemy models for Alembic and application imports."""
 
+from app.models.auth import GroupBuyer, LeaderAccount, LeaderSession, LoginWindow
 from app.models.catalogue import Material, PriceModel, Product, TaskTemplate, TemplateRequirement, Tool
 from app.models.communications import Conversation, ConversationMessage, ConversationOrder, ConversationParticipant, ConversationRead
 from app.models.governance import AgentEvent, Approval, CommsLog, ConsentEvent, UsageMeter

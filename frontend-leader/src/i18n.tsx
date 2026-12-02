@@ -11,6 +11,27 @@ export const LANGUAGES: { code: Language; label: string; nativeLabel: string }[]
 const STORAGE_KEY = "sakhi.lang";
 
 const en = {
+  accountProfile: "Profile",
+  basicInformation: "Basic information",
+  personalDetails: "Personal details",
+  editDetails: "Edit details",
+  saveDetails: "Save changes",
+  detailsSaved: "Changes saved",
+  authLogin: "Sign in",
+  authSignup: "Create a group",
+  authLogout: "Log out",
+  authIdentifier: "Username or email",
+  authUsername: "Username",
+  authEmail: "Email",
+  authPassword: "Password",
+  authName: "Leader name",
+  authGroup: "Group name",
+  authVillage: "Village",
+  authPhone: "Leader phone number",
+  authWait: "Loading…",
+  authRetry: "Try again",
+  authCredentials: "Check your username or email and password.",
+  authDuplicate: "These account details are already registered.",
   // Brand & Shell
   tagline: "Women · Work · Enterprise",
   skipToContent: "Skip to content",
@@ -352,7 +373,7 @@ const en = {
   toteSeamDesc: "Photo from the demo workshop conversation.",
   enlargePhoto: "Enlarge tote seam photo",
   notOnQcRotationNotice:
-    "You are not on the rotating QC committee for this order. Select an assigned committee reviewer below to record her decision.",
+    "Only a selected reviewer can record quality decisions.",
   onRotation: "On rotation",
   buyerOfferMeetsMvp:
     "Buyer offer ({offer}/unit) meets or exceeds minimum viable price ({mvp}/unit). Ready to approve price.",
@@ -462,6 +483,27 @@ const en = {
 export type TranslationKey = keyof typeof en;
 
 const kn: Record<TranslationKey, string> = {
+  accountProfile: "ಪ್ರೊಫೈಲ್",
+  basicInformation: "ಮೂಲ ಮಾಹಿತಿ",
+  personalDetails: "ವೈಯಕ್ತಿಕ ವಿವರಗಳು",
+  editDetails: "ವಿವರಗಳನ್ನು ಸಂಪಾದಿಸಿ",
+  saveDetails: "ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ",
+  detailsSaved: "ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ",
+  authLogin: "ಲಾಗಿನ್ ಮಾಡಿ",
+  authSignup: "ಗುಂಪು ರಚಿಸಿ",
+  authLogout: "ಲಾಗ್ ಔಟ್",
+  authIdentifier: "ಬಳಕೆದಾರ ಹೆಸರು ಅಥವಾ ಇಮೇಲ್",
+  authUsername: "ಬಳಕೆದಾರ ಹೆಸರು",
+  authEmail: "ಇಮೇಲ್",
+  authPassword: "ಗುಪ್ತಪದ",
+  authName: "ನಾಯಕರ ಹೆಸರು",
+  authGroup: "ಗುಂಪಿನ ಹೆಸರು",
+  authVillage: "ಗ್ರಾಮ",
+  authPhone: "ನಾಯಕರ ಫೋನ್ ಸಂಖ್ಯೆ",
+  authWait: "ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
+  authRetry: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
+  authCredentials: "ಬಳಕೆದಾರ ಹೆಸರು ಅಥವಾ ಇಮೇಲ್ ಮತ್ತು ಗುಪ್ತಪದ ಪರಿಶೀಲಿಸಿ.",
+  authDuplicate: "ಈ ಖಾತೆಯ ವಿವರಗಳು ಈಗಾಗಲೇ ನೋಂದಣಿಯಾಗಿವೆ.",
   tagline: "ಮಹಿಳೆಯರು · ಕೆಲಸ · ಉದ್ಯಮ",
   skipToContent: "ವಿಷಯಕ್ಕೆ ಹೋಗಿ",
   workspace: "ಕಾರ್ಯಕ್ಷೇತ್ರ",
@@ -789,7 +831,7 @@ const kn: Record<TranslationKey, string> = {
   toteSeamDesc: "ಡೆಮೊ ಕಾರ್ಯಾಗಾರ ಸಂಭಾಷಣೆಯ ಫೋಟೋ.",
   enlargePhoto: "ಟೋಟ್ ಹೊಲಿಗೆ ಫೋಟೋವನ್ನು ದೊಡ್ಡದಾಗಿಸಿ",
   notOnQcRotationNotice:
-    "ಈ ಆರ್ಡರ್‌ನ ಸರದಿ QC ಸಮಿತಿಯಲ್ಲಿ ನೀವಿಲ್ಲ. ನಿರ್ಧಾರವನ್ನು ದಾಖಲಿಸಲು ಕೆಳಗೆ ನಿಯೋಜಿತ ಸಮಿತಿ ಪರಿಶೀಲಕರನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+    "ಆಯ್ಕೆಯಾದ ಪರಿಶೀಲಕರು ಮಾತ್ರ ಗುಣಮಟ್ಟದ ನಿರ್ಧಾರ ದಾಖಲಿಸಬಹುದು.",
   onRotation: "ಸರದಿಯಲ್ಲಿ",
   buyerOfferMeetsMvp:
     "ಖರೀದಿದಾರರ ದರ ({offer}/ಘಟಕ) ಕನಿಷ್ಠ ಬೆಲೆಗಿಂತ ({mvp}/ಘಟಕ) ಸಮ ಅಥವಾ ಹೆಚ್ಚಾಗಿದೆ. ಬೆಲೆ ಅನುಮೋದಿಸಲು ಸಿದ್ಧವಾಗಿದೆ.",
@@ -897,6 +939,27 @@ const kn: Record<TranslationKey, string> = {
 };
 
 const hi: Record<TranslationKey, string> = {
+  accountProfile: "प्रोफ़ाइल",
+  basicInformation: "मूल जानकारी",
+  personalDetails: "व्यक्तिगत विवरण",
+  editDetails: "विवरण संपादित करें",
+  saveDetails: "बदलाव सहेजें",
+  detailsSaved: "बदलाव सहेजे गए",
+  authLogin: "साइन इन करें",
+  authSignup: "समूह बनाएँ",
+  authLogout: "साइन आउट करें",
+  authIdentifier: "यूज़रनेम या ईमेल",
+  authUsername: "यूज़रनेम",
+  authEmail: "ईमेल",
+  authPassword: "पासवर्ड",
+  authName: "समूह प्रमुख का नाम",
+  authGroup: "समूह का नाम",
+  authVillage: "गाँव",
+  authPhone: "प्रमुख का फ़ोन नंबर",
+  authWait: "लोड हो रहा है…",
+  authRetry: "फिर से कोशिश करें",
+  authCredentials: "यूज़रनेम या ईमेल और पासवर्ड जाँचें।",
+  authDuplicate: "ये खाता विवरण पहले से पंजीकृत हैं।",
   tagline: "महिलाएं · कार्य · उद्यम",
   skipToContent: "मुख्य सामग्री पर जाएं",
   workspace: "कार्यक्षेत्र",
@@ -1224,7 +1287,7 @@ const hi: Record<TranslationKey, string> = {
   toteSeamDesc: "डेमो कार्यशाला बातचीत की फोटो।",
   enlargePhoto: "टोट सिलाई फोटो बड़ा करें",
   notOnQcRotationNotice:
-    "आप इस ऑर्डर की चक्रिय QC समिति में नहीं हैं। निर्णय दर्ज करने के लिए नीचे नामित समिति समीक्षक चुनें।",
+    "केवल चयनित समीक्षक गुणवत्ता निर्णय दर्ज कर सकते हैं।",
   onRotation: "चक्र में",
   buyerOfferMeetsMvp:
     "खरीदार का प्रस्ताव ({offer}/इकाई) न्यूनतम मूल्य ({mvp}/इकाई) के बराबर या अधिक है। मूल्य स्वीकृत करने के लिए तैयार।",

@@ -1,14 +1,16 @@
 """FastAPI application entrypoint."""
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from app.config import get_settings
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import buyer, conversations, leader, member, webhooks
+from app.api import auth, buyer, conversations, leader, member, webhooks
 from app.database import Base, SessionLocal, engine, get_db
-from app.seed import seed_demo_data
+from app.seed import demo_order, seed_demo_data
 
 
 @asynccontextmanager
@@ -45,7 +47,8 @@ async def lifespan(app: FastAPI):
         )
     db = SessionLocal()
     try:
-        seed_demo_data(db)
+        if get_settings().demo_enabled:
+            seed_demo_data(db)
     finally:
         db.close()
     yield
@@ -55,12 +58,31 @@ app = FastAPI(title="SakhiSetu API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[get_settings().web_origin] if get_settings().web_origin else [],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def browser_requests(request: Request, call_next):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        expected = auth.browser_origin(request)
+        if request.url.path.startswith("/api/buyer/") or request.url.path == "/api/bootstrap":
+            # The buyer portal is served by a separate same-origin proxy.
+            if request.headers.get("sec-fetch-site") == "same-origin":
+                expected = origin
+        if ((origin and origin != expected) or
+                request.headers.get("sec-fetch-site") == "cross-site"):
+            return JSONResponse({"detail": "Untrusted origin"}, status_code=403)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.include_router(auth.router)
 app.include_router(webhooks.router)
 app.include_router(leader.router)
 app.include_router(conversations.router)
@@ -75,4 +97,7 @@ def health():
 
 @app.post("/api/bootstrap")
 def bootstrap(db: Session = Depends(get_db)):
-    return seed_demo_data(db)
+    sample = demo_order(db) if get_settings().demo_enabled else None
+    if not sample:
+        raise HTTPException(404, "Demo unavailable")
+    return {"buyer_party_id": sample.buyer_party_id}

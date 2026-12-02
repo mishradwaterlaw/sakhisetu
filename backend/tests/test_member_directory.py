@@ -11,12 +11,12 @@ from app.security import blind_index
 from app.services.conversations import add_participant
 
 
-def test_register_member_and_read_empty_work_profile(client, db_session):
+def test_register_member_and_read_empty_work_profile(client, anonymous_client, db_session):
     leader = db_session.scalar(select(Member).where(Member.role == "leader"))
     root = f"/api/leader/shgs/{leader.shg_id}"
     headers = {"X-Leader-Id": leader.id}
     form = {"name": "  Asha  ", "phone": "98888 11111", "preferred_language": "kn"}
-    assert client.post(root + "/members", json=form).status_code == 401
+    assert anonymous_client.post(root + "/members", json=form, headers=headers).status_code == 401
     result = client.post(root + "/members", json=form, headers=headers)
     assert result.status_code == 201
     identifier = result.json()["member_id"]
@@ -38,7 +38,7 @@ def test_register_member_and_read_empty_work_profile(client, db_session):
         assert thread["channel"] == channel and thread["updated_at"] is None and thread["unread"] == 0
         assert client.get(f"{inbox}/{thread_id}", headers=headers).json()["messages"] == []
         assert client.get(profile, headers=headers).json()["conversations_by_channel"][channel] == thread_id
-    client.post("/api/webhooks/whatsapp", json={"shg_id": leader.shg_id, "sender_phone": member.phone_enc,
+    client.post("/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"}, json={"shg_id": leader.shg_id, "sender_phone": member.phone_enc,
                                                 "text": "First packing update"})
     assert any(m["text"] == "First packing update" for m in
                client.get(f"{inbox}/{thread_id}", headers=headers).json()["messages"])
@@ -46,7 +46,7 @@ def test_register_member_and_read_empty_work_profile(client, db_session):
     assert next(m for m in roster if m["id"] == identifier)["created_at"]
     assert client.post(root + "/members", json={**form, "phone": "+91 9888811111"}, headers=headers).status_code == 409
     assert client.post(root + "/members", json={**form, "phone": "abc"}, headers=headers).status_code == 422
-    assert client.get(profile, headers={"X-Leader-Id": identifier}).status_code == 403
+    assert anonymous_client.get(profile, headers={"X-Leader-Id": identifier}).status_code == 401
     member.phone_hash = blind_index("9888811111")
     member.phone_enc = "9888811111"
     db_session.commit()

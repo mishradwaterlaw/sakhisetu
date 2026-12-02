@@ -165,12 +165,15 @@ def compare_supplier_quotes(
     material_id: str,
     required_quantity: float,
     federation_id: str | None = None,
+    shg_id: str | None = None,
 ) -> list[dict]:
     """Side-by-side supplier comparison (§15) & federation pooled-buying (§17a) reusing the same cost engine."""
     from app.models.people import Party
     from app.models.pricing import SupplierQuote
 
     stmt = select(SupplierQuote).where(SupplierQuote.material_id == material_id)
+    if shg_id:
+        stmt = stmt.where(SupplierQuote.shg_id == shg_id)
     if federation_id:
         stmt = stmt.where(SupplierQuote.federation_id == federation_id)
     quotes = db.scalars(stmt).all()

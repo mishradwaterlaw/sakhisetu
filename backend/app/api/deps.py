@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from sqlalchemy.orm import Session
+from app.config import get_settings
 from app.database import get_db
 from app.models.people import Member
 from fastapi import Depends, Header, HTTPException, status
@@ -20,6 +21,8 @@ class ActorContext:
 def get_optional_actor(authorization: str | None = Header(default=None)) -> ActorContext | None:
     if not authorization or not authorization.startswith("Bearer "):
         return None
+    if get_settings().sakhi_jwt_secret in {"", "dev-secret-change-in-production", "change-me-in-production-use-64-char-random-string"}:
+        raise HTTPException(401, "Token authentication is not configured")
     token = authorization.removeprefix("Bearer ").strip()
     try:
         payload = decode_access_token(token)
@@ -33,47 +36,24 @@ def get_optional_actor(authorization: str | None = Header(default=None)) -> Acto
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
 
 
-def require_buyer_actor(authorization: str | None = Header(default=None), x_buyer_party_id: str | None = Header(default=None)) -> ActorContext:
-    actor = get_optional_actor(authorization)
-    if actor:
-        if actor.role != "BUYER":
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Buyer role required")
+def require_buyer_actor(actor: ActorContext | None = Depends(get_optional_actor),
+                        x_buyer_party_id: str | None = Header(default=None), db: Session = Depends(get_db)):
+    if actor and actor.role == "BUYER" and actor.party_id:
         return actor
-    if x_buyer_party_id:
-        return ActorContext(actor_id=x_buyer_party_id, role="BUYER", party_id=x_buyer_party_id)
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Buyer authentication required")
+    if get_settings().demo_enabled and x_buyer_party_id:
+        from app.seed import demo_order
+        sample = demo_order(db)
+        if sample and sample.buyer_party_id == x_buyer_party_id:
+            return ActorContext(x_buyer_party_id, "BUYER", sample.shg_id, x_buyer_party_id)
+    raise HTTPException(403 if actor else 401, "Buyer authentication required")
 
 
-def require_member_self(
-    member_id: str,
-    authorization: str | None = Header(default=None),
-    x_member_id: str | None = Header(default=None),
-) -> str:
-    """Enforce §18 member-to-member privacy boundary at the data-access layer.
-    A member can ONLY query her own member_id — never another member's record.
-    """
-    actor = get_optional_actor(authorization)
-    caller_id = actor.actor_id if actor else x_member_id
-    if not caller_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Member authentication required (X-Member-Id or Bearer token)")
-    if caller_id != member_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Privacy boundary (§18): members cannot access another member's individual record",
-        )
-    return caller_id
-
-
-def require_group_leader(
-    shg_id: str, actor: ActorContext | None = Depends(get_optional_actor),
-    x_leader_id: str | None = Header(default=None), db: Session = Depends(get_db),
-) -> Member:
-    if actor and (actor.role != "LEADER" or actor.shg_id != shg_id):
-        raise HTTPException(status_code=403, detail="Group leader access required")
-    leader_id = actor.actor_id if actor else x_leader_id
-    if not leader_id:
-        raise HTTPException(status_code=401, detail="Leader identity required")
-    leader = db.get(Member, leader_id)
-    if not leader or leader.role != "leader" or not leader.is_active or leader.shg_id != shg_id:
-        raise HTTPException(status_code=403, detail="Group leader access required")
-    return leader
+def require_member_self(member_id: str, actor: ActorContext | None = Depends(get_optional_actor),
+                        db: Session = Depends(get_db)):
+    if not actor:
+        raise HTTPException(401, "Member authentication required")
+    member = db.get(Member, member_id)
+    if (actor.role != "MEMBER" or actor.actor_id != member_id or not member or not member.is_active or member.role != "member"
+            or member.shg_id != actor.shg_id or not member.shg.is_active):
+        raise HTTPException(403, "Member access required")
+    return member_id

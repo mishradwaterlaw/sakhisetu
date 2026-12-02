@@ -43,7 +43,7 @@ def initiate_payout_batch(
     for a in assignments:
         task = db.get(Task, a.task_id)
         member = db.get(Member, a.member_id)
-        if not task or not member:
+        if not task or task.order_id != order.id or not member or member.shg_id != order.shg_id:
             continue
         units = a.passed_units if a.passed_units > 0 else a.completed_units
         amount = round(units * task.piece_rate_inr, 2)
