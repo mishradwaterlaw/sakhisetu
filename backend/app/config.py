@@ -49,6 +49,7 @@ class Settings(BaseSettings):
 
     # Media storage path
     media_storage_dir: str = "./media_store"
+    public_base_url: str = "http://localhost:8000"
 
     # Cost metering unit rates (INR)
     cost_per_llm_1k_tokens_inr: float = 0.05

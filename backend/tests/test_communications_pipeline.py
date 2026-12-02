@@ -1,0 +1,164 @@
+"""Tests for outbound comms queue dispatch, lifecycle triggers, and member self-service IVR."""
+
+from sqlalchemy import select
+
+from app.models.governance import CommsLog
+from app.models.intake import Order
+from app.models.people import Member, SHG
+from app.models.planning import Task, TaskAssignment
+
+
+def _setup_proposed_order(db_session, *, code: str):
+    shg = db_session.scalar(select(SHG))
+    leader = db_session.scalar(select(Member).where(Member.shg_id == shg.id, Member.role == "leader"))
+    members = db_session.scalars(select(Member).where(Member.shg_id == shg.id, Member.is_active.is_(True))).all()
+
+    order = Order(shg_id=shg.id, order_code=code, status="ALLOCATION_PROPOSED", quantity=30)
+    db_session.add(order)
+    db_session.flush()
+
+    task = Task(
+        order_id=order.id,
+        step_name="stitch",
+        required_skill="stitching",
+        total_units=30,
+        minutes_per_unit=10.0,
+        piece_rate_inr=25.0,
+    )
+    db_session.add(task)
+    db_session.flush()
+
+    # Pick one member per channel where available
+    by_channel = {}
+    for m in members:
+        by_channel.setdefault(m.default_channel, m)
+    chosen = list(by_channel.values())
+    for m in chosen:
+        db_session.add(
+            TaskAssignment(
+                order_id=order.id,
+                task_id=task.id,
+                member_id=m.id,
+                assigned_units=10,
+                estimated_minutes=100.0,
+                solver_explanation="Solver plan",
+                status="PROPOSED",
+            )
+        )
+    db_session.commit()
+    return shg.id, leader.id, order, chosen
+
+
+def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_session):
+    shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-COMMS1")
+
+    approve_res = client.post(
+        f"/api/leader/orders/{order.id}/approve-allocation",
+        json={"leader_id": leader_id, "overrides": [], "new_assignments": []},
+    )
+    assert approve_res.status_code == 200
+    body = approve_res.json()
+    assert body["status"] == "ALLOCATION_APPROVED"
+    assert body["notifications_queued"] == len(chosen)
+
+    logs = db_session.scalars(
+        select(CommsLog).where(
+            CommsLog.shg_id == shg_id,
+            CommsLog.message_category == "ALLOCATION_ASSIGNED",
+        )
+    ).all()
+    assert len(logs) == len(chosen)
+
+    statuses_by_channel = {log.channel: log.delivery_status for log in logs}
+    assert statuses_by_channel["whatsapp_smartphone"] == "SANDBOX_SENT"
+    assert statuses_by_channel["basic_phone_voice"] == "SANDBOX_CALL_QUEUED"
+    assert statuses_by_channel["janai_cafe"] == "READY_FOR_CAFE_PICKUP"
+
+    # Verify ExoML endpoint serves spoken script for any CommsLog
+    sample_log = logs[0]
+    exoml_res = client.get(f"/api/webhooks/exotel/comms/{sample_log.id}")
+    assert exoml_res.status_code == 200
+    assert "<Response>" in exoml_res.text
+    assert order.order_code in exoml_res.text
+
+
+def test_group_broadcast_immediate_and_scheduled(client, db_session):
+    shg = db_session.scalar(select(SHG))
+    leader = db_session.scalar(select(Member).where(Member.shg_id == shg.id, Member.role == "leader"))
+
+    # Immediate broadcast
+    r_now = client.post(
+        f"/api/leader/shgs/{shg.id}/broadcast",
+        json={
+            "leader_id": leader.id,
+            "fact_text": "Group meeting tomorrow at 10 AM.",
+            "action_text": "Bring your finished tote bags.",
+            "request_text": "Reply if you cannot attend.",
+            "defer_seconds": 0,
+        },
+    )
+    assert r_now.status_code == 200
+    assert r_now.json()["queued"] == 5
+
+    # Scheduled broadcast (defer_seconds=120 stays QUEUED until worker fires)
+    r_sched = client.post(
+        f"/api/leader/shgs/{shg.id}/broadcast",
+        json={
+            "leader_id": leader.id,
+            "fact_text": "Scheduled reminder: QC starts at 4 PM.",
+            "defer_seconds": 120,
+        },
+    )
+    assert r_sched.status_code == 200
+    sched_data = r_sched.json()
+    assert sched_data["queued"] == 5
+    assert sched_data["defer_seconds"] == 120
+    first_log = db_session.get(CommsLog, sched_data["comms_ids"][0])
+    assert first_log is not None
+    assert first_log.delivery_status == "QUEUED"
+
+
+def test_member_self_service_ivr_menu_and_options(client, db_session):
+    shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-IVR1")
+
+    res = client.post(
+        f"/api/leader/orders/{order.id}/approve-allocation",
+        json={"leader_id": leader_id, "overrides": [], "new_assignments": []},
+    )
+    assert res.status_code == 200
+
+    member = chosen[0]
+
+    # 1. Initial call (no digits) -> ExoML Gather menu
+    menu_res = client.post(
+        "/api/webhooks/exotel/self-service",
+        json={"From": member.phone_enc, "shg_id": shg_id},
+    )
+    assert menu_res.status_code == 200
+    assert "<Gather" in menu_res.text
+    assert "Press 1 for your current job allocation" in menu_res.text
+
+    # 2. Press 1 -> current job allocation
+    opt1 = client.post(
+        "/api/webhooks/exotel/self-service",
+        json={"From": member.phone_enc, "digits": "1", "shg_id": shg_id},
+    )
+    assert opt1.status_code == 200
+    assert order.order_code in opt1.text
+    assert "10 units" in opt1.text
+
+    # 3. Press 2 -> earnings & payout status
+    opt2 = client.post(
+        "/api/webhooks/exotel/self-service",
+        json={"From": member.phone_enc, "digits": "2", "shg_id": shg_id},
+    )
+    assert opt2.status_code == 200
+    assert "ledger balance" in opt2.text
+
+    # 4. Press 3 -> replay latest CommsLog
+    opt3 = client.post(
+        "/api/webhooks/exotel/self-service",
+        json={"From": member.phone_enc, "digits": "3", "shg_id": shg_id},
+    )
+    assert opt3.status_code == 200
+    assert order.order_code in opt3.text
