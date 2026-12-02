@@ -743,7 +743,7 @@ def run_cpsat_planner(order_id: str, horizon_days: int = 5, db: Session = Depend
         db.add(ta)
         created.append(ta)
 
-    if order.status == "PRICING_APPROVED":
+    if order.status in ("PRICING_APPROVED", "CONFIRMED"):
         order.status = "ALLOCATION_PROPOSED"
     db.commit()
     return {
@@ -1282,6 +1282,14 @@ def record_buyer_revised_offer(order_id: str, body: BuyerRevisedOfferIn, db: Ses
 
     order.offered_price_per_unit_inr = body.offered_price_per_unit_inr
     order.status = "CONFIRMED"
+    offered_field = db.scalar(
+        select(ExtractedField).where(
+            ExtractedField.order_id == order.id,
+            ExtractedField.field_name == "offered_price",
+        )
+    )
+    if offered_field:
+        offered_field.extracted_value = str(body.offered_price_per_unit_inr)
     compute_order_pricing(
         db,
         order_id=order.id,

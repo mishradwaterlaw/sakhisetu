@@ -110,8 +110,11 @@ export function OrderReview({
     if (!field.extracted_value) return t("missing");
     if (field.field_name === "product")
       return tData(order.product_name || field.source_span || field.extracted_value);
-    if (field.field_name === "offered_price" && Number.isFinite(Number(field.extracted_value)))
-      return money(Number(field.extracted_value));
+    if (field.field_name === "offered_price") {
+      const liveOffered = orderDetail?.order.offered_price_per_unit_inr ?? order.offered_price_per_unit_inr;
+      if (liveOffered != null) return money(liveOffered);
+      if (Number.isFinite(Number(field.extracted_value))) return money(Number(field.extracted_value));
+    }
     if (field.field_name === "due_date" && Number.isFinite(Date.parse(field.extracted_value)))
       return dateLabel(field.extracted_value, locale, t("unscheduled"));
     return field.extracted_value;
@@ -147,7 +150,9 @@ export function OrderReview({
         <div>
           <dt>{t("offerPerUnit")}</dt>
           <dd>
-            {order.offered_price_per_unit_inr == null ? t("pending") : money(order.offered_price_per_unit_inr)}
+            {(orderDetail?.order.offered_price_per_unit_inr ?? order.offered_price_per_unit_inr) == null
+              ? t("pending")
+              : money((orderDetail?.order.offered_price_per_unit_inr ?? order.offered_price_per_unit_inr)!)}
           </dd>
         </div>
       </dl>
@@ -191,11 +196,17 @@ export function OrderReview({
                 orderDetail.order.agreed_price_per_unit_inr == null);
             const canDecline = [
               "DRAFT",
-              "CONFIRMED",
               "COUNTER_OFFER_SENT",
               "NEGOTIATING",
               "PRICING_APPROVED",
             ].includes(orderDetail.order.status);
+            const activeAssignments = orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN");
+            const allQcApproved =
+              activeAssignments.length > 0 &&
+              activeAssignments.every((a) => a.passed_units >= a.assigned_units);
+            const isQcCleared =
+              orderDetail.order.status === "QC_CLEARED" ||
+              (orderDetail.order.status === "ALLOCATION_APPROVED" && allQcApproved);
 
             return (
               <>
@@ -220,6 +231,7 @@ export function OrderReview({
                   "PRICING_APPROVED",
                   "ALLOCATION_PROPOSED",
                   "ALLOCATION_APPROVED",
+                  "QC_CLEARED",
                 ].includes(orderDetail.order.status) && (
                   <div className="rounded-lg bg-[var(--brand-dark)] text-white p-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -233,11 +245,12 @@ export function OrderReview({
                           orderDetail.order.agreed_price_per_unit_inr != null &&
                           t("stepPricingHint")}
                         {orderDetail.order.status === "ALLOCATION_PROPOSED" && t("stepAllocProposedHint")}
-                        {orderDetail.order.status === "ALLOCATION_APPROVED" && t("stepAllocApprovedHint")}
+                        {orderDetail.order.status === "ALLOCATION_APPROVED" && !isQcCleared && t("stepAllocApprovedHint")}
+                        {isQcCleared && t("stepQcClearedHint")}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 ml-auto">
-                      {orderDetail.order.status === "ALLOCATION_APPROVED" && (
+                      {orderDetail.order.status === "ALLOCATION_APPROVED" && !isQcCleared && (
                         <Button
                           variant="approvalGate"
                           onClick={() => {
@@ -248,6 +261,20 @@ export function OrderReview({
                         >
                           {t("goToQc")}
                           <ArrowDown className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                      {isQcCleared && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() =>
+                            runAction(async () => {
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/payouts/initiate`, {
+                                method: "POST",
+                              });
+                            }, t("payoutInitiatedToast"))
+                          }
+                        >
+                          {t("initiatePayout")}
                         </Button>
                       )}
                       {needsPriceApproval && (
@@ -299,6 +326,9 @@ export function OrderReview({
                               await apiFetch(`/api/leader/orders/${orderDetail.order.id}/confirm`, {
                                 method: "POST",
                                 body: JSON.stringify({ leader_id: leaderId }),
+                              });
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, {
+                                method: "POST",
                               });
                             }, t("acceptOrder"))
                           }

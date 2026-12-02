@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import ActorContext, require_buyer_actor
 from app.database import get_db
-from app.models.intake import Order
+from app.models.intake import ExtractedField, Order
 from app.models.pricing import QuoteCheck
 from app.services.state_machine import StateTransitionError, get_transition_spec
 
@@ -134,6 +134,14 @@ def submit_buyer_revised_offer(
 
     order.offered_price_per_unit_inr = body.offered_price_per_unit_inr
     order.status = "CONFIRMED"
+    offered_field = db.scalar(
+        select(ExtractedField).where(
+            ExtractedField.order_id == order.id,
+            ExtractedField.field_name == "offered_price",
+        )
+    )
+    if offered_field:
+        offered_field.extracted_value = str(body.offered_price_per_unit_inr)
     db.commit()
     return {
         "order_id": order.id,

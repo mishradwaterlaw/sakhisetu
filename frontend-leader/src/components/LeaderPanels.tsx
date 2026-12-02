@@ -62,7 +62,7 @@ export function ManualOrderForm({
   const [productName, setProductName] = useState(products[0]?.name || "Cotton Tote Bag");
   const [qty, setQty] = useState(25);
   const [days, setDays] = useState(10);
-  const [price, setPrice] = useState(175);
+  const [price, setPrice] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
