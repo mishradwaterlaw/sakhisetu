@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { UserPlus } from "lucide-react";
 import { apiFetch } from "../api";
+import { useI18n } from "../i18n";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 
@@ -13,6 +14,7 @@ export function OnboardBuyer({
   leaderId: string;
   onComplete: () => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -31,7 +33,7 @@ export function OnboardBuyer({
       setOpen(false);
       onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not onboard buyer.");
+      setError(err instanceof Error ? err.message : t("couldNotOnboardBuyer"));
     } finally {
       setBusy(false);
     }
@@ -41,21 +43,21 @@ export function OnboardBuyer({
       <DialogTrigger asChild>
         <Button variant="primary">
           <UserPlus size={16} />
-          Onboard buyer
+          {t("onboardBuyer")}
         </Button>
       </DialogTrigger>
       <DialogContent>
-        <DialogTitle>Onboard buyer</DialogTitle>
+        <DialogTitle>{t("onboardBuyer")}</DialogTitle>
         <DialogDescription>
-          Confirm the sender’s details to release this message from quarantine.
+          {t("onboardBuyerDesc")}
         </DialogDescription>
         <form className="form-stack" onSubmit={submit}>
           <label className="field">
-            Buyer name
+            {t("buyerName")}
             <input required value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="field">
-            Phone number
+            {t("phoneNumber")}
             <input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
           {error && (
@@ -64,7 +66,7 @@ export function OnboardBuyer({
             </p>
           )}
           <Button variant="primary" type="submit" disabled={busy || !name.trim() || !phone.trim()}>
-            Confirm buyer
+            {t("confirmBuyer")}
           </Button>
         </form>
       </DialogContent>

@@ -25,7 +25,7 @@ from app.services.payout import (
 from app.services.planner import MemberCapacity, TaskSpec, solve_allocation
 from app.services.pricing import compute_order_pricing
 from app.services.quality import agree_or_flag_rubric, record_human_qc_decision
-from app.services.rotation import opt_out_and_reshuffle
+from app.services.rotation import create_review_rotation, opt_out_and_reshuffle
 from app.services.state_machine import StateTransitionError, record_approval_and_transition
 from app.services.usage import get_shg_monthly_cost_summary
 
@@ -373,6 +373,44 @@ def onboard_buyer_from_quarantine(
     return {"buyer_party_id": buyer.id, "message_id": msg.id, "status": "ONBOARDED_AND_UNQUARANTINED"}
 
 
+def _ensure_order_quality_rotation(
+    db: Session,
+    order: Order,
+    assignments: list[TaskAssignment],
+) -> ReviewRotation | None:
+    """Create the order's rotating QC committee once assignments exist so UI QC actions never deadlock."""
+    existing = db.scalar(
+        select(ReviewRotation)
+        .where(
+            ReviewRotation.shg_id == order.shg_id,
+            ReviewRotation.purpose == "QUALITY",
+            ReviewRotation.target_entity_type == "order",
+            ReviewRotation.target_entity_id == order.id,
+        )
+        .order_by(ReviewRotation.created_at.desc())
+    )
+    if existing is not None or not assignments:
+        return existing
+
+    active_members = db.scalars(
+        select(Member).where(Member.shg_id == order.shg_id, Member.is_active.is_(True))
+    ).all()
+    if not active_members:
+        return None
+
+    assigned_ids = {a.member_id for a in assignments if a.status != "OVERRIDDEN"}
+    non_assigned = [m.id for m in active_members if m.id not in assigned_ids]
+    return create_review_rotation(
+        db,
+        shg_id=order.shg_id,
+        purpose="QUALITY",
+        target_entity_type="order",
+        target_entity_id=order.id,
+        committee_size=2,
+        exclude_member_ids=assigned_ids if non_assigned else None,
+    )
+
+
 @router.get("/orders/{order_id}")
 def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
@@ -403,6 +441,29 @@ def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
     latest_quote = db.scalar(
         select(QuoteCheck).where(QuoteCheck.order_id == order_id).order_by(QuoteCheck.created_at.desc())
     )
+    if (
+        quality_rot is None
+        and order.status in ("ALLOCATION_APPROVED", "IN_PRODUCTION", "QC_PENDING", "QC_CLEARED")
+        and assignments
+    ):
+        quality_rot = _ensure_order_quality_rotation(db, order, assignments)
+        if quality_rot is not None:
+            db.commit()
+
+    latest_counter_approval = db.scalar(
+        select(Approval)
+        .where(
+            Approval.entity_type == "order",
+            Approval.entity_id == order_id,
+            Approval.transition_name.like("%->COUNTER_OFFER_SENT"),
+        )
+        .order_by(Approval.created_at.desc())
+    )
+    sent_counter_offer = (
+        ((latest_counter_approval.evidence or {}).get("message") or latest_counter_approval.reason)
+        if latest_counter_approval
+        else None
+    )
 
     return {
         "order": {
@@ -417,6 +478,7 @@ def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
             "rubric_disagreement_risk": order.rubric_disagreement_risk,
         },
         "raw_input": source_msg.raw_text if source_msg else None,
+        "sent_counter_offer": sent_counter_offer,
         "extracted_fields": [
             {
                 "id": f.id,
@@ -758,6 +820,7 @@ def approve_allocation(order_id: str, body: ApproveAllocationIn, db: Session = D
         for a in assignments:
             if a.status == "PROPOSED":
                 a.status = "APPROVED"
+        _ensure_order_quality_rotation(db, order, assignments)
         db.commit()
         return {"order_id": order.id, "status": order.status, "approval_id": approval.id}
     except StateTransitionError as exc:
@@ -1148,7 +1211,10 @@ def send_counter_offer(order_id: str, body: SendCounterOfferIn, db: Session = De
             actor_type="LEADER",
             actor_id=body.leader_id,
             reason=body.message[:200],
-            evidence={"counter_price_per_unit_inr": body.counter_price_per_unit_inr},
+            evidence={
+                "counter_price_per_unit_inr": body.counter_price_per_unit_inr,
+                "message": body.message,
+            },
         )
         db.add(
             CommsLog(
@@ -1191,6 +1257,14 @@ def record_buyer_revised_offer(order_id: str, body: BuyerRevisedOfferIn, db: Ses
 
     order.offered_price_per_unit_inr = body.offered_price_per_unit_inr
     order.status = "CONFIRMED"
+    compute_order_pricing(
+        db,
+        order_id=order.id,
+        product_id=order.product_id,
+        quantity=order.quantity,
+        buyer_offer_per_unit_inr=order.offered_price_per_unit_inr,
+        persist=True,
+    )
     db.commit()
     return {
         "order_id": order.id,

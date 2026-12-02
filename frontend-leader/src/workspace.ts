@@ -54,6 +54,7 @@ export interface DashboardData {
 export interface OrderDetail {
   order: Order;
   raw_input: string | null;
+  sent_counter_offer?: string | null;
   extracted_fields: {
     id: string;
     field_name: string;
@@ -83,6 +84,14 @@ export interface OrderDetail {
     status: string;
   }[];
   rubric: { status: string; criteria: { criterion: string; target: string }[] } | null;
+  qc_checks?: {
+    id: string;
+    member_id: string;
+    units_checked: number;
+    outcome: string;
+    flag_reason: string | null;
+    rotation_id: string | null;
+  }[];
   latest_quote_check?: {
     material_cost_per_unit_inr: number;
     labour_cost_per_unit_inr: number;
@@ -124,10 +133,10 @@ export function humanize(value: string) {
   const label = value.toLowerCase().replaceAll("_", " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
-export function dateLabel(value: string | null) {
+export function dateLabel(value: string | null, locale = "en-IN", unscheduled = "Unscheduled") {
   return value
-    ? new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
-    : "Unscheduled";
+    ? new Date(value).toLocaleDateString(locale, { day: "numeric", month: "short" })
+    : unscheduled;
 }
 export function money(value: number) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 })

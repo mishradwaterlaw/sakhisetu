@@ -15,12 +15,15 @@ import {
   Zap,
 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { localeTag, useI18n } from "../i18n";
 import { type DashboardData, type Order, type Page, dateLabel, money } from "../workspace";
 import { Metric } from "./Metric";
 import { OrdersTable } from "./Orders";
 import { Card } from "./ui/card";
 
 function DeliveryChart({ orders }: { orders: Order[] }) {
+  const { lang, t } = useI18n();
+  const locale = localeTag(lang);
   const [weeks, setWeeks] = useState(4);
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -28,7 +31,7 @@ function DeliveryChart({ orders }: { orders: Order[] }) {
   const data = Array.from({ length: weeks + 1 }, (_, index) => {
     const date = new Date(start);
     date.setDate(date.getDate() + index * 7);
-    const label = dateLabel(date.toISOString());
+    const label = dateLabel(date.toISOString(), locale, t("unscheduled"));
     const cutoff = new Date(date);
     cutoff.setDate(cutoff.getDate() + 1);
     const units = dueOrders.reduce(
@@ -43,28 +46,28 @@ function DeliveryChart({ orders }: { orders: Order[] }) {
       <div className="panel-heading">
         <h2>
           <Activity />
-          Delivery outlook
+          {t("deliveryOutlook")}
         </h2>
         <label className="select-box">
           <select
-            aria-label="Delivery outlook period"
+            aria-label={t("deliveryOutlook")}
             value={weeks}
             onChange={(e) => setWeeks(Number(e.target.value))}
           >
-            <option value={4}>Next 4 weeks</option>
-            <option value={8}>Next 8 weeks</option>
+            <option value={4}>{t("next4Weeks")}</option>
+            <option value={8}>{t("next8Weeks")}</option>
           </select>
           <ChevronDown />
         </label>
       </div>
       <div className="chart-caption">
         <strong>{total.toLocaleString("en-IN")}</strong>
-        <span>units due in this period</span>
+        <span>{t("unitsDuePeriod")}</span>
       </div>
       <div
         className="chart-wrap"
         role="img"
-        aria-label={`Cumulative units due: ${data.map((point) => point.label + ", " + point.units).join("; ")}`}
+        aria-label={`${t("deliveryOutlook")}: ${data.map((point) => point.label + ", " + point.units).join("; ")}`}
       >
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 8, right: 18, bottom: 0, left: -23 }}>
@@ -92,7 +95,7 @@ function DeliveryChart({ orders }: { orders: Order[] }) {
               tickLine={false}
             />
             <Tooltip
-              formatter={(value: number) => [value, "Units due by this date"]}
+              formatter={(value: number) => [value, t("unitsDueTooltip")]}
               contentStyle={{ borderRadius: 8, borderColor: "#e4d9dc", fontSize: 12 }}
             />
             <Area
@@ -125,29 +128,30 @@ export function Overview({
   create: () => void;
   selectOrder: (order: Order) => void;
 }) {
+  const { lang, t, tData } = useI18n();
   const drafts = dash.orders.filter((order) => order.status === "DRAFT").length;
   const pending = dash.payout_batches.filter((batch) => batch.status !== "DISBURSED");
   const passed = dash.member_live_status.reduce((sum, member) => sum + member.passed_units, 0);
   const assigned = dash.member_live_status.reduce((sum, member) => sum + member.assigned_units, 0);
   const actions = [
-    { label: "Create order", hint: "Enter a new draft", icon: Plus, tone: "rose", action: create },
+    { label: t("createOrder"), hint: t("enterNewDraft"), icon: Plus, tone: "rose", action: create },
     {
-      label: "Track production",
-      hint: "Review assigned work",
+      label: t("trackProduction"),
+      hint: t("reviewAssignedWork"),
       icon: ClipboardList,
       tone: "amber",
       action: () => navigate("production"),
     },
     {
-      label: "Open inbox",
-      hint: "Review group messages",
+      label: t("openInbox"),
+      hint: t("reviewGroupMessages"),
       icon: MessageCircle,
       tone: "sage",
       action: () => navigate("communications"),
     },
     {
-      label: "View members",
-      hint: "Find a member record",
+      label: t("viewMembers"),
+      hint: t("findMemberRecord"),
       icon: Users,
       tone: "lavender",
       action: () => navigate("members"),
@@ -159,15 +163,15 @@ export function Overview({
         <div className="welcome-copy">
           <div className="welcome-date">
             <CalendarDays />
-            {new Date().toLocaleDateString("en-IN", {
+            {new Date().toLocaleDateString(localeTag(lang), {
               weekday: "long",
               day: "numeric",
               month: "long",
               year: "numeric",
             })}
           </div>
-          <h1>Namaste{leaderName ? ", " + leaderName.split(" ")[0] : ""}!</h1>
-          <p>Here’s how your group’s work is coming along.</p>
+          <h1>{t("namaste")}{leaderName ? ", " + tData(leaderName).split(" ")[0] : ""}!</h1>
+          <p>{t("overviewSubtitle")}</p>
         </div>
         <img src="/textile-workshop.webp" alt="" width="1000" height="357" className="workshop-art" />
       </section>
@@ -175,30 +179,32 @@ export function Overview({
         <Metric
           icon={Package}
           tone="rose"
-          label="Total orders"
+          label={t("totalOrders")}
           value={dash.orders.length}
-          detail={`${drafts} awaiting draft review`}
+          detail={t("awaitingDraftReview", { count: drafts })}
         />
         <Metric
           icon={Users}
           tone="sage"
-          label="Group members"
+          label={t("groupMembers")}
           value={dash.members.length}
-          detail={`${dash.member_live_status.filter((member) => member.live_status === "IN_PROGRESS").length} currently in production`}
+          detail={t("currentlyInProduction", {
+            count: dash.member_live_status.filter((member) => member.live_status === "IN_PROGRESS").length,
+          })}
         />
         <Metric
           icon={CheckCheck}
           tone="lavender"
-          label="QC passed"
+          label={t("qcPassed")}
           value={passed}
-          detail={`Of ${assigned} assigned units`}
+          detail={t("ofAssignedUnits", { count: assigned })}
         />
         <Metric
           icon={Wallet}
           tone="amber"
-          label="Pending payouts"
+          label={t("pendingPayouts")}
           value={money(pending.reduce((sum, batch) => sum + batch.total_amount_inr, 0))}
-          detail={`${pending.length} pending payout batches`}
+          detail={t("pendingPayoutBatches", { count: pending.length })}
         />
       </div>
       <div className="overview-split">
@@ -207,7 +213,7 @@ export function Overview({
           <div className="panel-heading">
             <h2>
               <Zap />
-              Quick actions
+              {t("quickActions")}
             </h2>
           </div>
           <div className="quick-grid">
@@ -228,10 +234,10 @@ export function Overview({
         <div className="panel-heading">
           <h2>
             <ListChecks />
-            Recent orders
+            {t("recentOrders")}
           </h2>
           <button className="text-button" onClick={() => navigate("orders")}>
-            View all orders <ArrowRight />
+            {t("viewAllOrders")} <ArrowRight />
           </button>
         </div>
         {dash.orders.length ? (
@@ -239,9 +245,9 @@ export function Overview({
         ) : (
           <div className="empty">
             <Package />
-            <h3>No orders yet</h3>
+            <h3>{t("noOrdersYet")}</h3>
             <button className="text-button" onClick={create}>
-              Create your first order <ArrowRight />
+              {t("createFirstOrder")} <ArrowRight />
             </button>
           </div>
         )}
