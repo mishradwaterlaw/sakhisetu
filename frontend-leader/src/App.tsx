@@ -13,6 +13,8 @@ import {
   Menu,
   MessageSquare,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Store,
   Users,
@@ -59,6 +61,13 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("sakhi.sidebar.collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
   const [createOpen, setCreateOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,7 +95,7 @@ export default function App() {
       if (request === generation.current) setDash(result);
     } catch (err) {
       if (request === generation.current)
-        setError(err instanceof Error ? err.message : "Could not load the workspace.");
+        setError(err instanceof Error ? err.message : t("couldNotLoadWorkspace"));
     } finally {
       if (request === generation.current) setLoading(false);
     }
@@ -117,8 +126,10 @@ export default function App() {
   }, []);
   useEffect(() => {
     document.title = t(currentSection.titleKey) + " · SakhiSetu";
+  }, [currentSection.titleKey, lang, t]);
+  useEffect(() => {
     window.scrollTo(0, 0);
-  }, [page, currentSection.titleKey, lang, t]);
+  }, [page]);
   function navigate(target: Page, id?: string) {
     window.location.hash = target + (id ? "/" + id : "");
     setMenuOpen(false);
@@ -136,7 +147,7 @@ export default function App() {
       await action();
       afterChange(message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Action failed.");
+      setError(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
       setBusy(false);
     }
@@ -155,15 +166,39 @@ export default function App() {
       )
       .slice(0, 8) || [];
   const memberMatches = dash?.members.filter((m) => m.name.toLowerCase().includes(term)).slice(0, 8) || [];
-  const nav = (
+  function toggleSidebar() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("sakhi.sidebar.collapsed", String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+  const renderNav = (collapsible: boolean) => (
     <>
-      <a className="brand" href="#dashboard" onClick={() => setMenuOpen(false)}>
-        <img src="/lotus.svg" alt="" width="43" height="39" />
-        <span>
-          <strong>SakhiSetu</strong>
-          <small>{t("tagline")}</small>
-        </span>
-      </a>
+      <div className="sidebar-head">
+        <a className="brand" href="#dashboard" title="SakhiSetu" onClick={() => setMenuOpen(false)}>
+          <img src="/lotus.svg" alt="" width="43" height="39" />
+          <span>
+            <strong>SakhiSetu</strong>
+            <small>{t("tagline")}</small>
+          </span>
+        </a>
+        {collapsible && (
+          <button
+            type="button"
+            className="icon-button sidebar-toggle"
+            aria-label={sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}
+            title={sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}
+            onClick={toggleSidebar}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </button>
+        )}
+      </div>
       <nav aria-label="Main navigation">
         {sections.map(({ id, titleKey, icon: Icon }, index) => (
           <div key={id}>
@@ -172,16 +207,18 @@ export default function App() {
             <a
               href={"#" + id}
               aria-current={id === page ? "page" : undefined}
+              aria-label={t(titleKey)}
+              title={collapsible && sidebarCollapsed ? t(titleKey) : undefined}
               onClick={() => setMenuOpen(false)}
             >
               <Icon />
-              {t(titleKey)}
+              <span className="nav-text">{t(titleKey)}</span>
               {id === "communications" && attention > 0 && <span className="nav-count">{attention}</span>}
             </a>
           </div>
         ))}
       </nav>
-      <div className="group-card">
+      <div className="group-card" title={collapsible && sidebarCollapsed ? (dash?.shg.name ? tData(dash.shg.name) : t("groupWorkspace")) : undefined}>
         <span className="group-icon">
           <House />
         </span>
@@ -194,7 +231,7 @@ export default function App() {
   );
   return (
     <ToastProvider>
-      <div className="workspace-shell">
+      <div className="workspace-shell" data-collapsed={sidebarCollapsed ? "true" : "false"}>
         <a
           className="skip-link"
           href="#main-content"
@@ -205,19 +242,19 @@ export default function App() {
         >
           {t("skipToContent")}
         </a>
-        <aside className="sidebar">{nav}</aside>
+        <aside className="sidebar">{renderNav(true)}</aside>
         <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
           <DialogContent className="mobile-sheet">
             <DialogTitle className="sr-only">{t("workspace")}</DialogTitle>
             <DialogDescription className="sr-only">{t("workspace")}</DialogDescription>
-            {nav}
+            {renderNav(false)}
           </DialogContent>
         </Dialog>
         <div className="workspace-main">
           <header className="topbar">
             <button
               className="icon-button mobile-menu"
-              aria-label="Open navigation"
+              aria-label={t("openNavigation")}
               onClick={() => setMenuOpen(true)}
             >
               <Menu />

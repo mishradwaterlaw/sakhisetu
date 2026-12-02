@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Copy, Scale, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api";
 import { useI18n, type TranslationKey } from "../i18n";
+import { humanize, type OrderDetail } from "../workspace";
 import { Button } from "./ui/button";
 import { Card, CardHeader, CardTitle } from "./ui/card";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
@@ -61,7 +62,7 @@ export function ManualOrderForm({
   const [productName, setProductName] = useState(products[0]?.name || "Cotton Tote Bag");
   const [qty, setQty] = useState(25);
   const [days, setDays] = useState(10);
-  const [price, setPrice] = useState(175);
+  const [price, setPrice] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -85,7 +86,7 @@ export function ManualOrderForm({
       if (!res.order_id) throw new Error("The request was received without a draft. Review it in Communications.");
       onCreated(res.order_id);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to create draft order");
+      setErr(e instanceof Error ? e.message : t("failedCreateDraft"));
     } finally {
       setSubmitting(false);
     }
@@ -158,15 +159,27 @@ export function LiveMemberTrackingTable({
         <div className="type-scale-sm text-[var(--text-secondary)] py-4">{t("noActiveMembers")}</div>
       ) : (
         <div className="space-y-3">
-          <div className="h-36 w-full">
+          <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={localizedRows} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#CBD5E1" />
-                <XAxis dataKey="displayName" tick={{ fontSize: 11, fill: "#475569" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#475569" }} />
-                <Tooltip />
-                <Bar dataKey="assigned_units" name={t("colPassedAssigned")} fill="#973659" />
-                <Bar dataKey="passed_units" name={t("qcPassed")} fill="#538069" />
+              <BarChart data={localizedRows} margin={{ top: 8, right: 12, bottom: 8, left: -12 }}>
+                <CartesianGrid stroke="#eee7e6" strokeDasharray="3 4" vertical={false} />
+                <XAxis
+                  dataKey="displayName"
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#756e71" }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickMargin={8}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fontSize: 11, fill: "#756e71" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={{ borderRadius: 8, borderColor: "#e4d9dc", fontSize: 12 }} />
+                <Bar dataKey="assigned_units" name={t("colAssigned")} fill="#973659" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="passed_units" name={t("qcPassed")} fill="#538069" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -208,27 +221,39 @@ export function LiveMemberTrackingTable({
   );
 }
 
+const stepLabelKeys: Record<string, TranslationKey> = {
+  cut: "stepCut",
+  stitch: "stepStitch",
+  check_and_pack: "stepCheckAndPack",
+};
+
 export function SideBySideQCQueue({
   orderId,
   leaderId,
   members = [],
+  tasks = [],
   qualityRotation,
   assignments,
+  qcChecks = [],
   rubric,
   onRecorded,
 }: {
   orderId: string;
   leaderId: string;
   members?: { id: string; name: string }[];
+  tasks?: NonNullable<OrderDetail["tasks"]>;
   qualityRotation?: { id: string; selected_member_ids: string[] } | null;
-  assignments: { id: string; member_id?: string; member_name: string; assigned_units: number; passed_units: number }[];
+  assignments: OrderDetail["assignments"];
+  qcChecks?: NonNullable<OrderDetail["qc_checks"]>;
   rubric: { status: string; criteria: { criterion: string; target: string }[] } | null;
   onRecorded: () => void;
 }) {
   const { t, tData } = useI18n();
-  const [flagReason, setFlagReason] = useState("Uneven seam allowance");
+  const [passInputs, setPassInputs] = useState<Record<string, number>>({});
+  const [flagForms, setFlagForms] = useState<Record<string, { open: boolean; units: number; reason: string }>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const eligible = assignments.filter((a) => a.assigned_units > 0);
+  const eligible = assignments.filter((a) => a.assigned_units > 0 && a.status !== "OVERRIDDEN");
   const rotationIds = qualityRotation?.selected_member_ids || [];
   const eligibleReviewers =
     rotationIds.length > 0
@@ -243,8 +268,14 @@ export function SideBySideQCQueue({
       : eligibleReviewers[0]?.id || rotationIds[0] || leaderId;
   const leaderOnRotation = rotationIds.length === 0 || rotationIds.includes(leaderId);
 
-  async function recordDecision(assignmentId: string, outcome: "PASS" | "FLAG" | "ESCALATE", units: number) {
+  async function recordDecision(
+    assignmentId: string,
+    outcome: "PASS" | "FLAG" | "ESCALATE",
+    units: number,
+    reason?: string,
+  ) {
     setErr(null);
+    setBusyId(assignmentId);
     try {
       await apiFetch(`/api/leader/orders/${orderId}/qc`, {
         method: "POST",
@@ -253,17 +284,28 @@ export function SideBySideQCQueue({
           reviewer_member_id: activeReviewerId,
           units_checked: Math.max(1, units),
           outcome,
-          flag_reason: outcome === "PASS" ? null : flagReason,
+          flag_reason: outcome === "PASS" ? null : reason?.trim() || "Quality issue flagged",
         }),
+      });
+      setFlagForms((prev) => ({
+        ...prev,
+        [assignmentId]: { open: false, units: 1, reason: "" },
+      }));
+      setPassInputs((prev) => {
+        const next = { ...prev };
+        delete next[assignmentId];
+        return next;
       });
       onRecorded();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to record QC");
+      setErr(e instanceof Error ? e.message : t("failedRecordQc"));
+    } finally {
+      setBusyId(null);
     }
   }
 
   return (
-    <Card className="bg-[var(--bg-surface-muted)]">
+    <Card id="qc-queue" tabIndex={-1} className="bg-[var(--bg-surface-muted)]">
       <CardHeader>
         <CardTitle className="flex items-center gap-1.5">
           <Camera className="w-4 h-4" strokeWidth={1.75} />
@@ -306,39 +348,184 @@ export function SideBySideQCQueue({
         <div className="type-scale-sm text-[var(--text-secondary)]">{t("noActiveAssignmentsQc")}</div>
       ) : (
         <div className="space-y-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {(rubric?.criteria || []).length > 0 && (
             <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2.5 type-scale-xs">
               <div className="font-bold mb-1">{t("agreedReferenceRubric")}</div>
-              {(rubric?.criteria || []).map((c, idx) => (
-                <div key={idx} className="text-[var(--text-secondary)]">
-                  • <strong>{tData(c.criterion)}:</strong> {tData(c.target)}
-                </div>
-              ))}
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {(rubric?.criteria || []).map((c, idx) => (
+                  <div key={idx} className="text-[var(--text-secondary)]">
+                    • <strong>{tData(c.criterion)}:</strong> {tData(c.target)}
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2.5">
-              <div className="type-scale-xs mb-1">{t("flagEscalateNote")}</div>
-              <Input value={flagReason} onChange={(e) => setFlagReason(e.target.value)} />
-            </div>
-          </div>
+          )}
 
-          {eligible.map((a) => (
-            <div
-              key={a.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2.5 type-scale-sm"
-            >
-              <div>
-                <strong>{tData(a.member_name)}</strong> — {a.passed_units}/{a.assigned_units}
+          {eligible.map((a) => {
+            const remaining = Math.max(0, a.assigned_units - a.passed_units);
+            const passCount = passInputs[a.id] ?? Math.max(1, remaining);
+            const flagState = flagForms[a.id] ?? { open: false, units: 1, reason: "" };
+            const task = tasks.find((tk) => tk.id === a.task_id);
+            const stepText = task
+              ? stepLabelKeys[task.step_name]
+                ? t(stepLabelKeys[task.step_name])
+                : humanize(task.step_name)
+              : "";
+            const memberFlags = a.member_id
+              ? qcChecks.filter((q) => q.member_id === a.member_id && q.outcome !== "PASS")
+              : [];
+
+            return (
+              <div
+                key={a.id}
+                className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-3 type-scale-sm space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <strong>{tData(a.member_name)}</strong>
+                    {stepText && (
+                      <span className="ml-2 type-scale-xs text-[var(--text-secondary)]">· {stepText}</span>
+                    )}
+                  </div>
+                  <span
+                    className={`type-scale-xs px-2 py-0.5 rounded border ${
+                      remaining === 0
+                        ? "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success)]"
+                        : "bg-[var(--bg-surface-muted)] text-[var(--text-primary)] border-[var(--border-neutral)]"
+                    }`}
+                  >
+                    {t("qcPassedProgress", { passed: a.passed_units, assigned: a.assigned_units })}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {remaining > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2 type-scale-xs">
+                      <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
+                        <span>{t("unitsToPassLabel")}:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={remaining}
+                          aria-label={`${t("unitsToPassLabel")} (${a.member_name})`}
+                          value={passCount}
+                          onChange={(e) => {
+                            const val = Math.max(1, Math.min(remaining, Math.floor(Number(e.target.value) || 1)));
+                            setPassInputs((prev) => ({ ...prev, [a.id]: val }));
+                          }}
+                          className="w-16 rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] px-2 py-1 font-bold text-[var(--text-primary)] text-center"
+                        />
+                      </label>
+                      <Button
+                        variant="success"
+                        disabled={busyId === a.id || passCount < 1 || passCount > remaining}
+                        onClick={() => recordDecision(a.id, "PASS", passCount)}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("recordPass")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 type-scale-xs text-[var(--status-success)] font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> {t("allUnitsPassed")}
+                    </span>
+                  )}
+
+                  <Button
+                    variant="danger"
+                    disabled={busyId === a.id}
+                    onClick={() =>
+                      setFlagForms((prev) => ({
+                        ...prev,
+                        [a.id]: { ...flagState, open: !flagState.open },
+                      }))
+                    }
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("flag")}
+                  </Button>
+                </div>
+
+                {flagState.open && (
+                  <div className="rounded border border-[var(--status-danger)] bg-[var(--status-danger-bg)] p-2.5 space-y-2 type-scale-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-1.5 font-semibold text-[var(--status-danger)]">
+                        <span>{t("unitsFlaggedLabel")}:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={a.assigned_units}
+                          value={flagState.units}
+                          onChange={(e) => {
+                            const val = Math.max(
+                              1,
+                              Math.min(a.assigned_units, Math.floor(Number(e.target.value) || 1)),
+                            );
+                            setFlagForms((prev) => ({
+                              ...prev,
+                              [a.id]: { ...flagState, units: val },
+                            }));
+                          }}
+                          className="w-16 rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] px-2 py-1 font-bold text-[var(--text-primary)] text-center"
+                        />
+                      </label>
+                      <Input
+                        value={flagState.reason}
+                        placeholder={t("flagReasonPlaceholder")}
+                        aria-label={t("flagReasonPlaceholder")}
+                        onChange={(e) =>
+                          setFlagForms((prev) => ({
+                            ...prev,
+                            [a.id]: { ...flagState, reason: e.target.value },
+                          }))
+                        }
+                        className="flex-1 min-w-[180px] bg-[var(--bg-surface)]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2 justify-end">
+                      <Button
+                        onClick={() =>
+                          setFlagForms((prev) => ({
+                            ...prev,
+                            [a.id]: { ...flagState, open: false },
+                          }))
+                        }
+                      >
+                        {t("cancel")}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        disabled={busyId === a.id || flagState.units < 1}
+                        onClick={() => {
+                          if (!flagState.reason.trim()) {
+                            setErr(t("flagReasonRequired"));
+                            return;
+                          }
+                          recordDecision(a.id, "FLAG", flagState.units, flagState.reason);
+                        }}
+                      >
+                        {t("confirmFlag")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {memberFlags.length > 0 && (
+                  <div className="space-y-1 pt-1 border-t border-[var(--border-neutral)]">
+                    {memberFlags.map((flg) => (
+                      <div key={flg.id} className="type-scale-xs text-[var(--status-danger)] flex items-center gap-1.5">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span>
+                          {t("flaggedSummary", {
+                            count: flg.units_checked,
+                            reason: flg.flag_reason ? tData(flg.flag_reason) : t("none"),
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="flex gap-1.5">
-                <Button variant="success" onClick={() => recordDecision(a.id, "PASS", a.assigned_units - a.passed_units)}>
-                  <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("pass")}
-                </Button>
-                <Button variant="danger" onClick={() => recordDecision(a.id, "FLAG", 1)}>
-                  <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("flag")}
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </Card>
@@ -349,6 +536,7 @@ export function SupplierAndCounterOfferPanel({
   orderId,
   leaderId,
   orderStatus,
+  sentCounterOffer,
   materials,
   recommendation,
   buyerOffer,
@@ -358,6 +546,7 @@ export function SupplierAndCounterOfferPanel({
   orderId: string;
   leaderId?: string;
   orderStatus?: string;
+  sentCounterOffer?: string | null;
   materials: { id: string; name: string; unit: string }[];
   recommendation?: string;
   buyerOffer?: number | null;
@@ -378,6 +567,16 @@ export function SupplierAndCounterOfferPanel({
 
   const isOfferGood = recommendation === "ACCEPT";
   const isInsufficient = recommendation === "INSUFFICIENT_DATA";
+  const isCounterOfferSent = orderStatus === "COUNTER_OFFER_SENT";
+  const displayedCounterOffer = sentCounterOffer || (isCounterOfferSent ? draftMsg : "");
+
+  useEffect(() => {
+    if (orderStatus === "CONFIRMED") {
+      setDraftMsg("");
+      setSentNotice(null);
+      setRationale(null);
+    }
+  }, [orderId, orderStatus, buyerOffer]);
 
   async function loadQuotes() {
     if (!materials[0]) return;
@@ -390,7 +589,7 @@ export function SupplierAndCounterOfferPanel({
       setQuotes(res.quotes);
       setHasCompared(true);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to load supplier quotes");
+      setErr(e instanceof Error ? e.message : t("failedLoadQuotes"));
     } finally {
       setLoadingQuotes(false);
     }
@@ -410,7 +609,7 @@ export function SupplierAndCounterOfferPanel({
       setRationale(res.rationale || null);
       setDraftMsg(res.draft_message || "");
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to draft counter-offer");
+      setErr(e instanceof Error ? e.message : t("failedDraftCounterOffer"));
     }
   }
 
@@ -423,15 +622,15 @@ export function SupplierAndCounterOfferPanel({
         </CardTitle>
         <div className="flex gap-1.5">
           <Button disabled={loadingQuotes || !materials.length} onClick={loadQuotes}>{t("compareSuppliers")}</Button>
-          {!isOfferGood && !isInsufficient && (
-            <Button variant="primary" onClick={() => loadCounterOffer(false)}>
+          {!isCounterOfferSent && !isInsufficient && (
+            <Button variant={isOfferGood ? "outline" : "primary"} onClick={() => loadCounterOffer(isOfferGood)}>
               {t("draftCounterOffer")}
             </Button>
           )}
         </div>
       </CardHeader>
 
-      {isOfferGood && !draftMsg && (
+      {!isCounterOfferSent && isOfferGood && !draftMsg && (
         <div className="rounded border border-[var(--status-success)] bg-[var(--status-success-bg)] px-3 py-2 type-scale-xs flex flex-wrap items-center justify-between gap-2">
           <span className="font-bold text-[var(--status-success)]">
             {t("buyerOfferMeetsMvp", {
@@ -449,13 +648,13 @@ export function SupplierAndCounterOfferPanel({
         </div>
       )}
 
-      {isInsufficient && (
+      {!isCounterOfferSent && isInsufficient && (
         <div className="rounded border border-[var(--status-warning)] bg-[var(--status-warning-bg)] px-3 py-2 type-scale-xs text-[var(--status-warning)]">
           {t("insufficientPricingData")}
         </div>
       )}
 
-      {rationale && !draftMsg && !isOfferGood && (
+      {!isCounterOfferSent && rationale && !draftMsg && !isOfferGood && (
         <div className="type-scale-xs text-[var(--text-secondary)]">{tData(rationale)}</div>
       )}
 
@@ -494,7 +693,17 @@ export function SupplierAndCounterOfferPanel({
         </Table>
       )}
 
-      {draftMsg && (
+      {isCounterOfferSent && displayedCounterOffer && (
+        <div className="space-y-1.5 rounded border border-[var(--status-success)] bg-[var(--status-success-bg)] p-3">
+          <div className="type-scale-xs font-bold text-[var(--status-success)] uppercase">
+            {t("sentCounterOfferLabel")}
+          </div>
+          <p className="type-scale-sm text-[var(--text-primary)] whitespace-pre-wrap">{displayedCounterOffer}</p>
+          <div className="type-scale-xs text-[var(--text-secondary)]">{t("counterOfferSentWaiting")}</div>
+        </div>
+      )}
+
+      {!isCounterOfferSent && draftMsg && (
         <div className="space-y-2 rounded border-2 border-[#0F172A] bg-[var(--bg-surface)] p-3">
           <div className="type-scale-xs text-[var(--status-warning)]">
             {t("reviewCounterOfferWording")}
@@ -510,7 +719,7 @@ export function SupplierAndCounterOfferPanel({
               try { await navigator.clipboard.writeText(draftMsg); setSentNotice(t("counterOfferCopied")); }
               catch { setErr(t("selectDraftToCopy")); }
             }}><Copy size={15}/>{t("copyCounterOffer")}</Button>
-            {leaderId && orderStatus === "CONFIRMED" && (
+            {leaderId && (orderStatus === "DRAFT" || orderStatus === "CONFIRMED" || orderStatus === "NEGOTIATING") && (
               <Button
                 variant="approvalGate"
                 disabled={sendingOffer || !draftMsg.trim()}
@@ -525,7 +734,7 @@ export function SupplierAndCounterOfferPanel({
                     setSentNotice(t("counterOfferSentWaiting"));
                     onCounterOfferSent?.();
                   } catch (e: unknown) {
-                    setErr(e instanceof Error ? e.message : "Failed to send counter-offer");
+                    setErr(e instanceof Error ? e.message : t("failedSendCounterOffer"));
                   } finally {
                     setSendingOffer(false);
                   }
@@ -569,7 +778,7 @@ export function BankSummaryPanel({
       const res = await apiFetch<NonNullable<typeof summary>>(`/api/leader/shgs/${shgId}/bank-summary`);
       setSummary(res);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to load bank summary");
+      setErr(e instanceof Error ? e.message : t("failedLoadBankSummary"));
     }
   }
 
@@ -600,7 +809,7 @@ export function BankSummaryPanel({
       );
       await loadSummary();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Failed to share bank summary");
+      setErr(e instanceof Error ? e.message : t("failedShareBankSummary"));
     } finally {
       setBusy(false);
     }

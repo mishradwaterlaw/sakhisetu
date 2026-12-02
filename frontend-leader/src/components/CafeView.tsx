@@ -35,7 +35,7 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
       setNotes("");
       onSubmitted();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to submit");
+      setError(e instanceof Error ? e.message : t("failedSubmit"));
     } finally { setSubmitting(false); }
   }
 

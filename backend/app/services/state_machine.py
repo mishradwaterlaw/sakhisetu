@@ -46,8 +46,38 @@ TRANSITIONS: dict[tuple[str, str, str], TransitionSpec] = {
     ("order", "DRAFT", "CONFIRMED"): TransitionSpec(
         "order", "DRAFT", "CONFIRMED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
     ),
+    ("order", "DRAFT", "PRICING_APPROVED"): TransitionSpec(
+        "order", "DRAFT", "PRICING_APPROVED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "DRAFT", "COUNTER_OFFER_SENT"): TransitionSpec(
+        "order", "DRAFT", "COUNTER_OFFER_SENT", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "PRICING_APPROVED", "CONFIRMED"): TransitionSpec(
+        "order", "PRICING_APPROVED", "CONFIRMED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "CONFIRMED", "ALLOCATION_PROPOSED"): TransitionSpec(
+        "order", "CONFIRMED", "ALLOCATION_PROPOSED", TransitionKind.NON_GATED_WORKFLOW
+    ),
+    ("order", "PRICING_APPROVED", "DECLINED"): TransitionSpec(
+        "order", "PRICING_APPROVED", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "DRAFT", "DECLINED"): TransitionSpec(
+        "order", "DRAFT", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "CONFIRMED", "DECLINED"): TransitionSpec(
+        "order", "CONFIRMED", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "COUNTER_OFFER_SENT", "DECLINED"): TransitionSpec(
+        "order", "COUNTER_OFFER_SENT", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "NEGOTIATING", "DECLINED"): TransitionSpec(
+        "order", "NEGOTIATING", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
     ("order", "CONFIRMED", "COUNTER_OFFER_SENT"): TransitionSpec(
         "order", "CONFIRMED", "COUNTER_OFFER_SENT", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("order", "NEGOTIATING", "COUNTER_OFFER_SENT"): TransitionSpec(
+        "order", "NEGOTIATING", "COUNTER_OFFER_SENT", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
     ),
     ("order", "COUNTER_OFFER_SENT", "NEGOTIATING"): TransitionSpec(
         "order", "COUNTER_OFFER_SENT", "NEGOTIATING", TransitionKind.NON_GATED_WORKFLOW

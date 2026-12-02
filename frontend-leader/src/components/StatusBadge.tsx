@@ -5,6 +5,8 @@ import { Badge } from "./ui/badge";
 const statusMeta: Record<string, [TranslationKey, string]> = {
   DRAFT: ["statusDRAFT", "amber"],
   CONFIRMED: ["statusCONFIRMED", "sage"],
+  COUNTER_OFFER_SENT: ["statusCOUNTER_OFFER_SENT", "amber"],
+  NEGOTIATING: ["statusNEGOTIATING", "amber"],
   PRICING_APPROVED: ["statusPRICING_APPROVED", "sage"],
   ALLOCATION_PROPOSED: ["statusALLOCATION_PROPOSED", "lavender"],
   ALLOCATION_APPROVED: ["statusALLOCATION_APPROVED", "sage"],
@@ -14,6 +16,7 @@ const statusMeta: Record<string, [TranslationKey, string]> = {
   PAYOUT_PENDING: ["statusPAYOUT_PENDING", "amber"],
   PAYOUT_APPROVED: ["statusPAYOUT_APPROVED", "lavender"],
   DISPUTED: ["statusDISPUTED", "rose"],
+  DECLINED: ["statusDECLINED", "rose"],
   DISBURSED: ["statusDISBURSED", "sage"],
 };
 export function StatusBadge({ status }: { status: string }) {

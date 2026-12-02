@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Volume2, Users, User, AlertTriangle } from "lucide-react";
 import { apiFetch } from "../api";
-import { useI18n } from "../i18n";
+import { LANGUAGES, useI18n } from "../i18n";
 
 interface MemberSummary {
   id: string;
@@ -63,11 +63,16 @@ export function MemberView({ members, initialId }: { members: MemberSummary[]; i
           onChange={(e) => setSelectedId(e.target.value)}
           className="px-3 py-2 border border-[var(--border-neutral)] rounded-lg font-semibold text-sm bg-white"
         >
-          {members.map((m) => (
-            <option key={m.id} value={m.id}>
-              {tData(m.name)} ({m.preferred_language.toUpperCase()})
-            </option>
-          ))}
+          {members.map((m) => {
+            const langLabel =
+              LANGUAGES.find((opt) => opt.code === m.preferred_language)?.nativeLabel ||
+              m.preferred_language.toUpperCase();
+            return (
+              <option key={m.id} value={m.id}>
+                {tData(m.name)} ({langLabel})
+              </option>
+            );
+          })}
         </select>
       </div>
 

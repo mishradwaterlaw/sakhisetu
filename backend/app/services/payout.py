@@ -68,6 +68,8 @@ def initiate_payout_batch(
         breakdown_snapshot=list(by_member.values()),
     )
     db.add(batch)
+    if order.status in ("ALLOCATION_APPROVED", "IN_PRODUCTION", "QC_PENDING", "QC_CLEARED"):
+        order.status = "PAYOUT_PENDING"
     db.flush()
 
     rotation = create_review_rotation(

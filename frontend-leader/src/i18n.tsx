@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type Language = "en" | "kn" | "hi";
 
@@ -103,6 +103,8 @@ const en = {
   // Status badges
   statusDRAFT: "Draft review",
   statusCONFIRMED: "Confirmed",
+  statusCOUNTER_OFFER_SENT: "Counter-offer sent",
+  statusNEGOTIATING: "Negotiating",
   statusPRICING_APPROVED: "Price approved",
   statusALLOCATION_PROPOSED: "Plan proposed",
   statusALLOCATION_APPROVED: "Plan approved",
@@ -112,6 +114,7 @@ const en = {
   statusPAYOUT_PENDING: "Group review",
   statusPAYOUT_APPROVED: "Contest window",
   statusDISPUTED: "Disputed",
+  statusDECLINED: "Declined",
   statusDISBURSED: "Disbursed",
 
   // Order Review
@@ -130,6 +133,9 @@ const en = {
   stepPricingHint: "Generate a work allocation for this order.",
   stepAllocProposedHint: "Approve CP-SAT task allocation.",
   stepAllocApprovedHint: "Allocation active. Record QC below.",
+  stepQcClearedHint: "All items passed QC. Initiate payout batch.",
+  initiatePayout: "Initiate payout",
+  payoutInitiatedToast: "Payout batch initiated",
   confirmOrder: "Confirm Order",
   checkMinPrice: "Check minimum price",
   approvePrice: "Approve price",
@@ -368,7 +374,53 @@ const en = {
   recordedTrace: "Recorded ({status}) • Trace {traceId}",
   unitsShort: "u",
   minutesShort: "m",
-  minutesPerDayShort: "m/d",
+  minutesPerDayShort: "min/day",
+  stepCounterOfferHint: "Record the buyer’s revised offer when received.",
+  stepNegotiatingHint: "Review the latest offer or approve the agreed unit price.",
+  goToQc: "Go to QC",
+  allocationProgressUnits: "{allocated} / {total} units",
+  unitsLeftShort: "({count} left)",
+  unitsOverShort: "({count} over)",
+  colStep: "Step",
+  colAssigned: "Assigned",
+  colPassed: "Passed",
+  colTime: "Est. time",
+  solverAlternativesLabel: "Alternatives",
+  collapseSidebar: "Collapse navigation",
+  expandSidebar: "Expand navigation",
+  openNavigation: "Open navigation",
+  qcPassedProgress: "{passed} / {assigned} passed",
+  unitsToPassLabel: "Units passed",
+  recordPass: "Record pass",
+  allUnitsPassed: "All passed",
+  unitsFlaggedLabel: "Units flagged",
+  flagReasonPlaceholder: "Reason for flagging (e.g., uneven seam allowance)",
+  confirmFlag: "Confirm flag",
+  flaggedSummary: "Flagged {count} unit(s): {reason}",
+  couldNotLoadWorkspace: "Could not load the workspace.",
+  actionFailed: "Action failed.",
+  couldNotUpdateOrder: "Could not update order.",
+  failedSubmit: "Failed to submit",
+  failedCreateDraft: "Failed to create draft order",
+  failedRecordQc: "Failed to record QC",
+  failedLoadQuotes: "Failed to load supplier quotes",
+  failedDraftCounterOffer: "Failed to draft counter-offer",
+  failedSendCounterOffer: "Failed to send counter-offer",
+  failedLoadBankSummary: "Failed to load bank summary",
+  failedShareBankSummary: "Failed to share bank summary",
+  assignMemberAria: "Assign member for {step} ({member})",
+  decreaseUnitsAria: "Decrease units for {member}",
+  increaseUnitsAria: "Increase units for {member}",
+  unitsForAria: "Units for {member}",
+  newMemberForAria: "New member for {step}",
+  sentCounterOfferLabel: "Sent counter-offer",
+  flagReasonRequired: "Please enter a reason for flagging.",
+  declineOrder: "Decline order",
+  declineOrderTitle: "Decline this order?",
+  declineOrderDesc: "The order will be marked as declined and will not enter production.",
+  confirmDecline: "Decline order",
+  acceptOrder: "Accept order",
+  stepAcceptOrderHint: "Price is fixed. Accept the order to proceed to work planning.",
 };
 
 export type TranslationKey = keyof typeof en;
@@ -461,6 +513,8 @@ const kn: Record<TranslationKey, string> = {
 
   statusDRAFT: "ಕರಡು ಪರಿಶೀಲನೆ",
   statusCONFIRMED: "ದೃಢೀಕರಿಸಲಾಗಿದೆ",
+  statusCOUNTER_OFFER_SENT: "ಪ್ರತಿ-ಪ್ರಸ್ತಾವನೆ ಕಳುಹಿಸಲಾಗಿದೆ",
+  statusNEGOTIATING: "ಮಾತುಕತೆ ನಡೆಯುತ್ತಿದೆ",
   statusPRICING_APPROVED: "ಬೆಲೆ ಅನುಮೋದಿತ",
   statusALLOCATION_PROPOSED: "ಯೋಜನೆ ಪ್ರಸ್ತಾವಿತ",
   statusALLOCATION_APPROVED: "ಯೋಜನೆ ಅನುಮೋದಿತ",
@@ -470,6 +524,7 @@ const kn: Record<TranslationKey, string> = {
   statusPAYOUT_PENDING: "ಗುಂಪಿನ ಪರಿಶೀಲನೆ",
   statusPAYOUT_APPROVED: "ಆಕ್ಷೇಪಣೆ ಅವಧಿ",
   statusDISPUTED: "ವಿವಾದಿತ",
+  statusDECLINED: "ನಿರಾಕರಿಸಲಾಗಿದೆ",
   statusDISBURSED: "ಪಾವತಿಸಲಾಗಿದೆ",
 
   orderDetails: "ಆರ್ಡರ್ ವಿವರಗಳು",
@@ -487,6 +542,9 @@ const kn: Record<TranslationKey, string> = {
   stepPricingHint: "ಈ ಆರ್ಡರ್‌ಗಾಗಿ ಕೆಲಸದ ಹಂಚಿಕೆಯನ್ನು ರಚಿಸಿ.",
   stepAllocProposedHint: "CP-SAT ಕಾರ್ಯ ಹಂಚಿಕೆಯನ್ನು ಅನುಮೋದಿಸಿ.",
   stepAllocApprovedHint: "ಹಂಚಿಕೆ ಸಕ್ರಿಯವಾಗಿದೆ. ಕೆಳಗೆ QC ದಾಖಲಿಸಿ.",
+  stepQcClearedHint: "ಎಲ್ಲಾ ವಸ್ತುಗಳು QC ಪಾಸ್ ಆಗಿವೆ. ಪಾವತಿ ಬ್ಯಾಚ್ ಪ್ರಾರಂಭಿಸಿ.",
+  initiatePayout: "ಪಾವತಿ ಪ್ರಾರಂಭಿಸಿ",
+  payoutInitiatedToast: "ಪಾವತಿ ಬ್ಯಾಚ್ ಪ್ರಾರಂಭಿಸಲಾಗಿದೆ",
   confirmOrder: "ಆರ್ಡರ್ ದೃಢೀಕರಿಸಿ",
   checkMinPrice: "ಕನಿಷ್ಠ ಬೆಲೆ ಪರಿಶೀಲಿಸಿ",
   approvePrice: "ಬೆಲೆ ಅನುಮೋದಿಸಿ",
@@ -717,7 +775,53 @@ const kn: Record<TranslationKey, string> = {
   recordedTrace: "ದಾಖಲಾಗಿದೆ ({status}) • ಟ್ರೇಸ್ {traceId}",
   unitsShort: "ಘ",
   minutesShort: "ನಿ",
-  minutesPerDayShort: "ನಿ/ದಿ",
+  minutesPerDayShort: "ನಿಮಿಷ/ದಿನ",
+  stepCounterOfferHint: "ಖರೀದಿದಾರರಿಂದ ಬಂದ ಪರಿಷ್ಕೃತ ದರವನ್ನು ದಾಖಲಿಸಿ.",
+  stepNegotiatingHint: "ಇತ್ತೀಚಿನ ದರವನ್ನು ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಒಪ್ಪಿದ ಬೆಲೆಯನ್ನು ಅನುಮೋದಿಸಿ.",
+  goToQc: "QC ಗೆ ಹೋಗಿ",
+  allocationProgressUnits: "{allocated} / {total} ಘಟಕಗಳು",
+  unitsLeftShort: "({count} ಬಾಕಿ)",
+  unitsOverShort: "({count} ಹೆಚ್ಚು)",
+  colStep: "ಹಂತ",
+  colAssigned: "ನಿಯೋಜಿತ",
+  colPassed: "ತೇರ್ಗಡೆ",
+  colTime: "ಅಂದಾಜು ಸಮಯ",
+  solverAlternativesLabel: "ಪರ್ಯಾಯಗಳು",
+  collapseSidebar: "ನ್ಯಾವಿಗೇಷನ್ ಕುಗ್ಗಿಸಿ",
+  expandSidebar: "ನ್ಯಾವಿಗೇಷನ್ ವಿಸ್ತರಿಸಿ",
+  openNavigation: "ನ್ಯಾವಿಗೇಷನ್ ತೆರೆಯಿರಿ",
+  qcPassedProgress: "{passed} / {assigned} ತೇರ್ಗಡೆ",
+  unitsToPassLabel: "ತೇರ್ಗಡೆಯಾದ ಘಟಕಗಳು",
+  recordPass: "ತೇರ್ಗಡೆ ದಾಖಲಿಸಿ",
+  allUnitsPassed: "ಎಲ್ಲವೂ ತೇರ್ಗಡೆ",
+  unitsFlaggedLabel: "ಗುರುತಿಸಿದ ಘಟಕಗಳು",
+  flagReasonPlaceholder: "ಗುರುತಿಸಲು ಕಾರಣ (ಉದಾ., ಅಸಮ ಹೊಲಿಗೆ ಅಂಚು)",
+  confirmFlag: "ಗುರುತಿಸುವಿಕೆ ದೃಢೀಕರಿಸಿ",
+  flaggedSummary: "{count} ಘಟಕ(ಗಳನ್ನು) ಗುರುತಿಸಲಾಗಿದೆ: {reason}",
+  couldNotLoadWorkspace: "ಕಾರ್ಯಕ್ಷೇತ್ರವನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
+  actionFailed: "ಕ್ರಿಯೆ ವಿಫಲವಾಗಿದೆ.",
+  couldNotUpdateOrder: "ಆರ್ಡರ್ ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
+  failedSubmit: "ಸಲ್ಲಿಸಲು ವಿಫಲವಾಗಿದೆ",
+  failedCreateDraft: "ಕರಡು ಆರ್ಡರ್ ರಚಿಸಲು ವಿಫಲವಾಗಿದೆ",
+  failedRecordQc: "QC ದಾಖಲಿಸಲು ವಿಫಲವಾಗಿದೆ",
+  failedLoadQuotes: "ಪೂರೈಕೆದಾರರ ದರಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ವಿಫಲವಾಗಿದೆ",
+  failedDraftCounterOffer: "ಪ್ರತಿ-ಪ್ರಸ್ತಾವನೆ ಕರಡು ರಚಿಸಲು ವಿಫಲವಾಗಿದೆ",
+  failedSendCounterOffer: "ಪ್ರತಿ-ಪ್ರಸ್ತಾವನೆ ಕಳುಹಿಸಲು ವಿಫಲವಾಗಿದೆ",
+  failedLoadBankSummary: "ಬ್ಯಾಂಕ್ ಸಾರಾಂಶ ಲೋಡ್ ಮಾಡಲು ವಿಫಲವಾಗಿದೆ",
+  failedShareBankSummary: "ಬ್ಯಾಂಕ್ ಸಾರಾಂಶ ಹಂಚಿಕೊಳ್ಳಲು ವಿಫಲವಾಗಿದೆ",
+  assignMemberAria: "{step} ಗಾಗಿ ಸದಸ್ಯರನ್ನು ನಿಯೋಜಿಸಿ ({member})",
+  decreaseUnitsAria: "{member} ಗಾಗಿ ಘಟಕಗಳನ್ನು ಕಡಿಮೆ ಮಾಡಿ",
+  increaseUnitsAria: "{member} ಗಾಗಿ ಘಟಕಗಳನ್ನು ಹೆಚ್ಚಿಸಿ",
+  unitsForAria: "{member} ಗಾಗಿ ಘಟಕಗಳು",
+  newMemberForAria: "{step} ಗಾಗಿ ಹೊಸ ಸದಸ್ಯರು",
+  sentCounterOfferLabel: "ಕಳುಹಿಸಿದ ಪ್ರತಿ-ಪ್ರಸ್ತಾವನೆ",
+  flagReasonRequired: "ದಯವಿಟ್ಟು ಗುರುತಿಸಲು ಕಾರಣವನ್ನು ನಮೂದಿಸಿ.",
+  declineOrder: "ಆರ್ಡರ್ ನಿರಾಕರಿಸಿ",
+  declineOrderTitle: "ಈ ಆರ್ಡರ್ ಅನ್ನು ನಿರಾಕರಿಸುವುದೇ?",
+  declineOrderDesc: "ಆರ್ಡರ್ ಅನ್ನು ನಿರಾಕರಿಸಲಾಗಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗುತ್ತದೆ ಮತ್ತು ಉತ್ಪಾದನೆಗೆ ಹೋಗುವುದಿಲ್ಲ.",
+  confirmDecline: "ಆರ್ಡರ್ ನಿರಾಕರಿಸಿ",
+  acceptOrder: "ಆರ್ಡರ್ ಸ್ವೀಕರಿಸಿ",
+  stepAcceptOrderHint: "ಬೆಲೆ ನಿಗದಿಯಾಗಿದೆ. ಕೆಲಸದ ಯೋಜನೆಗೆ ಮುಂದುವರಿಯಲು ಆರ್ಡರ್ ಸ್ವೀಕರಿಸಿ.",
 };
 
 const hi: Record<TranslationKey, string> = {
@@ -808,6 +912,8 @@ const hi: Record<TranslationKey, string> = {
 
   statusDRAFT: "ड्राफ्ट समीक्षा",
   statusCONFIRMED: "पुष्ट",
+  statusCOUNTER_OFFER_SENT: "जवाबी प्रस्ताव भेजा गया",
+  statusNEGOTIATING: "बातचीत जारी",
   statusPRICING_APPROVED: "मूल्य स्वीकृत",
   statusALLOCATION_PROPOSED: "योजना प्रस्तावित",
   statusALLOCATION_APPROVED: "योजना स्वीकृत",
@@ -817,6 +923,7 @@ const hi: Record<TranslationKey, string> = {
   statusPAYOUT_PENDING: "समूह समीक्षा",
   statusPAYOUT_APPROVED: "आपत्ति अवधि",
   statusDISPUTED: "विवादित",
+  statusDECLINED: "अस्वीकृत",
   statusDISBURSED: "भुगतान किया गया",
 
   orderDetails: "ऑर्डर विवरण",
@@ -834,6 +941,9 @@ const hi: Record<TranslationKey, string> = {
   stepPricingHint: "इस ऑर्डर के लिए कार्य आवंटन तैयार करें।",
   stepAllocProposedHint: "CP-SAT कार्य आवंटन स्वीकृत करें।",
   stepAllocApprovedHint: "आवंटन सक्रिय है। नीचे QC दर्ज करें।",
+  stepQcClearedHint: "सभी आइटम QC में पास हो गए हैं। भुगतान बैच शुरू करें।",
+  initiatePayout: "भुगतान शुरू करें",
+  payoutInitiatedToast: "भुगतान बैच शुरू हो गया",
   confirmOrder: "ऑर्डर की पुष्टि करें",
   checkMinPrice: "न्यूनतम मूल्य जांचें",
   approvePrice: "मूल्य स्वीकृत करें",
@@ -1064,7 +1174,53 @@ const hi: Record<TranslationKey, string> = {
   recordedTrace: "दर्ज ({status}) • ट्रेस {traceId}",
   unitsShort: "इ",
   minutesShort: "मि",
-  minutesPerDayShort: "मि/दि",
+  minutesPerDayShort: "मिनट/दिन",
+  stepCounterOfferHint: "प्राप्त होने पर खरीदार का संशोधित प्रस्ताव दर्ज करें।",
+  stepNegotiatingHint: "नवीनतम प्रस्ताव की समीक्षा करें या स्वीकृत मूल्य को मंजूरी दें।",
+  goToQc: "QC पर जाएं",
+  allocationProgressUnits: "{allocated} / {total} इकाइयां",
+  unitsLeftShort: "({count} शेष)",
+  unitsOverShort: "({count} अधिक)",
+  colStep: "चरण",
+  colAssigned: "आवंटित",
+  colPassed: "पास",
+  colTime: "अनुमानित समय",
+  solverAlternativesLabel: "विकल्प",
+  collapseSidebar: "नेविगेशन छोटा करें",
+  expandSidebar: "नेविगेशन बढ़ाएं",
+  openNavigation: "नेविगेशन खोलें",
+  qcPassedProgress: "{passed} / {assigned} पास",
+  unitsToPassLabel: "पास इकाइयां",
+  recordPass: "पास दर्ज करें",
+  allUnitsPassed: "सभी पास",
+  unitsFlaggedLabel: "फ्लैग की गई इकाइयां",
+  flagReasonPlaceholder: "फ्लैग करने का कारण (जैसे, असमान सीम मार्जिन)",
+  confirmFlag: "फ्लैग की पुष्टि करें",
+  flaggedSummary: "{count} इकाई(याँ) फ्लैग की गईं: {reason}",
+  couldNotLoadWorkspace: "कार्यक्षेत्र लोड नहीं हो सका।",
+  actionFailed: "कार्रवाई विफल रही।",
+  couldNotUpdateOrder: "ऑर्डर अपडेट नहीं हो सका।",
+  failedSubmit: "जमा करने में विफल",
+  failedCreateDraft: "ड्राफ्ट ऑर्डर बनाने में विफल",
+  failedRecordQc: "QC दर्ज करने में विफल",
+  failedLoadQuotes: "आपूर्तिकर्ता कोट्स लोड करने में विफल",
+  failedDraftCounterOffer: "जवाबी प्रस्ताव लिखने में विफल",
+  failedSendCounterOffer: "जवाबी प्रस्ताव भेजने में विफल",
+  failedLoadBankSummary: "बैंक सारांश लोड करने में विफल",
+  failedShareBankSummary: "बैंक सारांश साझा करने में विफल",
+  assignMemberAria: "{step} के लिए सदस्य चुनें ({member})",
+  decreaseUnitsAria: "{member} के लिए इकाइयाँ घटाएं",
+  increaseUnitsAria: "{member} के लिए इकाइयाँ बढ़ाएं",
+  unitsForAria: "{member} के लिए इकाइयाँ",
+  newMemberForAria: "{step} के लिए नया सदस्य",
+  sentCounterOfferLabel: "भेजा गया जवाबी प्रस्ताव",
+  flagReasonRequired: "कृपया फ्लैग करने का कारण दर्ज करें।",
+  declineOrder: "ऑर्डर अस्वीकार करें",
+  declineOrderTitle: "क्या यह ऑर्डर अस्वीकार करें?",
+  declineOrderDesc: "ऑर्डर को अस्वीकृत के रूप में चिह्नित किया जाएगा और यह उत्पादन में नहीं जाएगा।",
+  confirmDecline: "ऑर्डर अस्वीकार करें",
+  acceptOrder: "ऑर्डर स्वीकार करें",
+  stepAcceptOrderHint: "मूल्य तय हो गया है। कार्य योजना के लिए ऑर्डर स्वीकार करें।",
 };
 
 const dictionaries: Record<Language, Record<TranslationKey, string>> = { en, kn, hi };
@@ -1287,6 +1443,136 @@ export function localizeData(text: string | null | undefined, lang: Language): s
   return out;
 }
 
+export interface FormattedSolverExplanation {
+  summary: string;
+  alternatives: string[];
+}
+
+function formatAlternativeItem(item: string, lang: Language): string {
+  const trimmed = item.trim().replace(/\.$/, "");
+  if (!trimmed) return "";
+  if (/^sole eligible member$/i.test(trimmed)) {
+    return lang === "kn"
+      ? "ಇವರೇ ಏಕೈಕ ಅರ್ಹ ಸದಸ್ಯರು"
+      : lang === "hi"
+        ? "एकमात्र पात्र सदस्य"
+        : "Only eligible member";
+  }
+
+  let m = trimmed.match(/^(.+?)\s+excluded\s+\((.+)\)$/i);
+  if (m) {
+    const name = localizeData(m[1], lang);
+    const reason = localizeData(m[2].replaceAll("_", " "), lang);
+    return lang === "kn"
+      ? `${name} ಹೊರಗಿಡಲಾಗಿದೆ (${reason})`
+      : lang === "hi"
+        ? `${name} बाहर (${reason})`
+        : `${name} — excluded (${reason})`;
+  }
+
+  m = trimmed.match(/^(.+?)\s+at capacity\s+\((\d+)%\s+used,\s*(\d+)m\s+slack\)$/i);
+  if (m) {
+    const name = localizeData(m[1], lang);
+    const [, , pct, slack] = m;
+    return lang === "kn"
+      ? `${name} ಪೂರ್ಣ ಸಾಮರ್ಥ್ಯದಲ್ಲಿ (${pct}% ಬಳಕೆ, ${slack} ನಿಮಿಷ ಬಾಕಿ)`
+      : lang === "hi"
+        ? `${name} पूर्ण क्षमता पर (${pct}% उपयोग, ${slack} मिनट शेष)`
+        : `${name} — at capacity (${pct}% used, ${slack} min free)`;
+  }
+
+  m = trimmed.match(/^(.+?)\s+balanced at\s+(\d+)%\s+\((\d+)m\s+slack\)$/i);
+  if (m) {
+    const name = localizeData(m[1], lang);
+    const [, , pct, slack] = m;
+    return lang === "kn"
+      ? `${name} ಸಮತೋಲಿತ (${pct}% ಬಳಕೆ, ${slack} ನಿಮಿಷ ಲಭ್ಯ)`
+      : lang === "hi"
+        ? `${name} संतुलित (${pct}% उपयोग, ${slack} मिनट उपलब्ध)`
+        : `${name} — ${pct}% utilized (${slack} min free)`;
+  }
+
+  return localizeData(trimmed, lang);
+}
+
+export function formatSolverExplanation(
+  text: string | null | undefined,
+  lang: Language,
+): FormattedSolverExplanation {
+  if (!text) return { summary: "", alternatives: [] };
+
+  const match = text.match(
+    /^CP-SAT\s+([A-Z_]+):\s+assigned\s+(\d+)u\s+\((\d+(?:\.\d+)?)m\)\s+to\s+(.+?)\s+\[([^\]]+)\]\.\s*(?:Alternatives:\s*(.+?)\.?)?$/i,
+  );
+  if (match) {
+    const [, statusWord, units, mins, rawName, bracketDetails, rawAlts] = match;
+    const memberName = localizeData(rawName, lang);
+
+    const detailMatch = bracketDetails.match(
+      /^(\d+)%\s+of\s+(\d+)m\s+cap,\s*(?:capacity binding\s+\()?(\d+)m\s+slack remaining\)?;\s*fairness max=(\d+)%(?:;\s*workload preference='([^']+)' applied as soft constraint)?$/i,
+    );
+
+    let detailText = bracketDetails;
+    if (detailMatch) {
+      const [, utilPct, capMins, slackMins, fairnessMax, pref] = detailMatch;
+      const localizedPref = pref ? localizeData(pref, lang) : "";
+      if (lang === "kn") {
+        detailText = `${capMins} ನಿಮಿಷ ಸಾಮರ್ಥ್ಯದ ${utilPct}% ಬಳಕೆ, ${slackMins} ನಿಮಿಷ ಬಾಕಿ (ಗುಂಪಿನ ಗರಿಷ್ಠ ಸಮಾನತೆ ${fairnessMax}%)${pref ? `, ಕೆಲಸದ ಆದ್ಯತೆ: ${localizedPref}` : ""}`;
+      } else if (lang === "hi") {
+        detailText = `${capMins} मिनट क्षमता का ${utilPct}% उपयोग, ${slackMins} मिनट शेष (समूह समानता अधिकतम ${fairnessMax}%)${pref ? `, कार्य प्राथमिकता: ${localizedPref}` : ""}`;
+      } else {
+        detailText = `${utilPct}% of ${capMins} min daily capacity used, ${slackMins} min free (fairness cap ${fairnessMax}%)${pref ? `, workload preference: ${pref}` : ""}`;
+      }
+    }
+
+    const summary =
+      lang === "kn"
+        ? `CP-SAT ${statusWord}: ${memberName} ಅವರಿಗೆ ${units} ಘಟಕಗಳು (${mins} ನಿಮಿಷ) ನಿಯೋಜಿಸಲಾಗಿದೆ — ${detailText}.`
+        : lang === "hi"
+          ? `CP-SAT ${statusWord}: ${memberName} को ${units} इकाइयाँ (${mins} मिनट) आवंटित — ${detailText}।`
+          : `CP-SAT ${statusWord}: Assigned ${units} units (${mins} min) to ${memberName} — ${detailText}.`;
+
+    const alternatives = rawAlts
+      ? rawAlts
+          .split(/\s*;\s*/)
+          .map((item) => formatAlternativeItem(item, lang))
+          .filter(Boolean)
+      : [];
+
+    return { summary, alternatives };
+  }
+
+  const zeroMatch = text.match(
+    /^CP-SAT\s+([A-Z_]+):\s+0u assigned to\s+(.+?)\s+\(workload preference='([^']+)' recorded but not honored:\s*(.+)\)\.?$/i,
+  );
+  if (zeroMatch) {
+    const [, statusWord, rawName, pref, reasons] = zeroMatch;
+    const memberName = localizeData(rawName, lang);
+    const lPref = localizeData(pref, lang);
+    const lReasons = localizeData(reasons, lang);
+    const summary =
+      lang === "kn"
+        ? `CP-SAT ${statusWord}: ${memberName} ಅವರಿಗೆ 0 ಘಟಕಗಳು (ಆದ್ಯತೆ '${lPref}' ಅನ್ವಯಿಸಲಾಗಲಿಲ್ಲ: ${lReasons}).`
+        : lang === "hi"
+          ? `CP-SAT ${statusWord}: ${memberName} को 0 इकाइयाँ (प्राथमिकता '${lPref}' लागू नहीं हो सकी: ${lReasons})।`
+          : `CP-SAT ${statusWord}: 0 units assigned to ${memberName} (preference '${pref}': ${reasons}).`;
+    return { summary, alternatives: [] };
+  }
+
+  const altSplit = text.split(/\.\s*Alternatives:\s*/i);
+  if (altSplit.length > 1) {
+    return {
+      summary: localizeData(altSplit[0].trim(), lang) + ".",
+      alternatives: altSplit[1]
+        .split(/\s*;\s*/)
+        .map((item) => formatAlternativeItem(item, lang))
+        .filter(Boolean),
+    };
+  }
+
+  return { summary: localizeData(text, lang), alternatives: [] };
+}
+
 export function localeTag(lang: Language): string {
   return lang === "kn" ? "kn-IN" : lang === "hi" ? "hi-IN" : "en-IN";
 }
@@ -1313,34 +1599,42 @@ function readStoredLang(): Language {
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Language>(readStoredLang);
 
-  function setLang(next: Language) {
+  const setLang = useCallback((next: Language) => {
     setLangState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // ignore storage errors
     }
-  }
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  function t(key: TranslationKey, vars?: Record<string, string | number>): string {
-    let text = dictionaries[lang][key] ?? en[key];
-    if (vars) {
-      for (const [k, v] of Object.entries(vars)) {
-        text = text.replaceAll(`{${k}}`, String(v));
+  const t = useCallback(
+    (key: TranslationKey, vars?: Record<string, string | number>): string => {
+      let text = dictionaries[lang][key] ?? en[key];
+      if (vars) {
+        for (const [k, v] of Object.entries(vars)) {
+          text = text.replaceAll(`{${k}}`, String(v));
+        }
       }
-    }
-    return text;
-  }
+      return text;
+    },
+    [lang],
+  );
 
-  function tData(text: string | null | undefined): string {
-    return localizeData(text, lang);
-  }
+  const tData = useCallback(
+    (text: string | null | undefined): string => {
+      return localizeData(text, lang);
+    },
+    [lang],
+  );
 
-  return <I18nContext.Provider value={{ lang, setLang, t, tData }}>{children}</I18nContext.Provider>;
+  const value = useMemo(() => ({ lang, setLang, t, tData }), [lang, setLang, t, tData]);
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 export function useI18n(): I18nContextValue {

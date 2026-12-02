@@ -54,6 +54,7 @@ export interface DashboardData {
 export interface OrderDetail {
   order: Order;
   raw_input: string | null;
+  sent_counter_offer?: string | null;
   extracted_fields: {
     id: string;
     field_name: string;
@@ -83,6 +84,14 @@ export interface OrderDetail {
     status: string;
   }[];
   rubric: { status: string; criteria: { criterion: string; target: string }[] } | null;
+  qc_checks?: {
+    id: string;
+    member_id: string;
+    units_checked: number;
+    outcome: string;
+    flag_reason: string | null;
+    rotation_id: string | null;
+  }[];
   latest_quote_check?: {
     material_cost_per_unit_inr: number;
     labour_cost_per_unit_inr: number;

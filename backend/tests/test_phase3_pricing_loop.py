@@ -32,6 +32,10 @@ def test_repeatable_pricing_counter_offer_negotiation_loop(client, db_session):
     assert s1.status_code == 200
     assert s1.json()["status"] == "COUNTER_OFFER_SENT"
 
+    detail1 = client.get(f"/api/leader/orders/{order.id}")
+    assert detail1.status_code == 200
+    assert detail1.json()["sent_counter_offer"] == "Minimum viable price is Rs 165/unit."
+
     # Buyer sends revised offer #1 -> loops back to CONFIRMED for leader re-review
     b1 = client.post(
         f"/api/buyer/orders/{order.id}/revised-offer",

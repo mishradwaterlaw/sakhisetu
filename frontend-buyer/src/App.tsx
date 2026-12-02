@@ -27,6 +27,7 @@ const statusKeys: Record<string, BuyerTranslationKey> = {
   PAYOUT_PENDING: "statusPAYOUT_PENDING",
   PAYOUT_APPROVED: "statusPAYOUT_APPROVED",
   DISPUTED: "statusDISPUTED",
+  DECLINED: "statusDECLINED",
   DISBURSED: "statusDISBURSED",
 };
 

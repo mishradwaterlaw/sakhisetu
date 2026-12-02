@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronUp, IndianRupee, Minus, Package, Plus } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, ChevronUp, IndianRupee, Minus, Package, Plus } from "lucide-react";
 import { apiFetch } from "../api";
-import { localeTag, useI18n, type TranslationKey } from "../i18n";
+import { formatSolverExplanation, localeTag, useI18n, type TranslationKey } from "../i18n";
 import {
   dateLabel,
   humanize,
@@ -21,6 +21,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "./ui/dialog";
+import { Table, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
 import { SideBySideQCQueue, SupplierAndCounterOfferPanel } from "./LeaderPanels";
 import { StatusBadge } from "./StatusBadge";
 
@@ -63,9 +64,10 @@ export function OrderReview({
       .then((result) => {
         if (active) {
           setDetail(result);
-          if (result.latest_quote_check) {
-            setPricingInfo(result.latest_quote_check);
-          }
+          setPricingInfo(result.latest_quote_check ?? null);
+          setAgreedPrice(
+            result.order.agreed_price_per_unit_inr ?? result.order.offered_price_per_unit_inr ?? 0,
+          );
         }
       })
       .catch((err) => {
@@ -77,7 +79,6 @@ export function OrderReview({
   }, [order.id, version]);
   function refresh(message?: string) {
     setError("");
-    setDetail(null);
     setVersion((v) => v + 1);
     onChange(message);
   }
@@ -88,7 +89,7 @@ export function OrderReview({
       await action();
       refresh(message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update order.");
+      setError(err instanceof Error ? err.message : t("couldNotUpdateOrder"));
     } finally {
       setBusy(false);
     }
@@ -109,8 +110,11 @@ export function OrderReview({
     if (!field.extracted_value) return t("missing");
     if (field.field_name === "product")
       return tData(order.product_name || field.source_span || field.extracted_value);
-    if (field.field_name === "offered_price" && Number.isFinite(Number(field.extracted_value)))
-      return money(Number(field.extracted_value));
+    if (field.field_name === "offered_price") {
+      const liveOffered = orderDetail?.order.offered_price_per_unit_inr ?? order.offered_price_per_unit_inr;
+      if (liveOffered != null) return money(liveOffered);
+      if (Number.isFinite(Number(field.extracted_value))) return money(Number(field.extracted_value));
+    }
     if (field.field_name === "due_date" && Number.isFinite(Date.parse(field.extracted_value)))
       return dateLabel(field.extracted_value, locale, t("unscheduled"));
     return field.extracted_value;
@@ -146,7 +150,9 @@ export function OrderReview({
         <div>
           <dt>{t("offerPerUnit")}</dt>
           <dd>
-            {order.offered_price_per_unit_inr == null ? t("pending") : money(order.offered_price_per_unit_inr)}
+            {(orderDetail?.order.offered_price_per_unit_inr ?? order.offered_price_per_unit_inr) == null
+              ? t("pending")
+              : money((orderDetail?.order.offered_price_per_unit_inr ?? order.offered_price_per_unit_inr)!)}
           </dd>
         </div>
       </dl>
@@ -183,204 +189,287 @@ export function OrderReview({
               <p>{tData(orderDetail.raw_input)}</p>
             </div>
           )}
-          {orderDetail.order.status === "CONFIRMED" && (
-            <label className="field">
-              {t("agreedUnitPriceLabel")}
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={agreedPrice || ""}
-                onChange={(event) => setAgreedPrice(Number(event.target.value))}
-              />
-            </label>
-          )}
-          {/* Approval-Gate Dominant Action Container (DESIGN.md §7) */}
-          {["DRAFT", "CONFIRMED", "PRICING_APPROVED", "ALLOCATION_PROPOSED", "ALLOCATION_APPROVED"].includes(
-            orderDetail.order.status,
-          ) && (
-            <div className="rounded-lg bg-[var(--brand-dark)] text-white p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="type-scale-xs uppercase text-rose-100">{t("nextStep")}</div>
-                <div className="type-scale-sm mt-0.5">
-                  {orderDetail.order.status === "DRAFT" && t("stepDraftHint")}
-                  {orderDetail.order.status === "CONFIRMED" && t("stepConfirmedHint")}
-                  {orderDetail.order.status === "PRICING_APPROVED" && t("stepPricingHint")}
-                  {orderDetail.order.status === "ALLOCATION_PROPOSED" && t("stepAllocProposedHint")}
-                  {orderDetail.order.status === "ALLOCATION_APPROVED" && t("stepAllocApprovedHint")}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {orderDetail.order.status === "DRAFT" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() =>
-                      runAction(async () => {
-                        await apiFetch(`/api/leader/orders/${orderDetail.order.id}/confirm`, {
-                          method: "POST",
-                          body: JSON.stringify({ leader_id: leaderId }),
-                        });
-                      }, t("confirmOrder"))
-                    }
-                  >
-                    {t("confirmOrder")}
-                  </Button>
+          {(() => {
+            const needsPriceApproval =
+              orderDetail.order.status === "DRAFT" ||
+              (orderDetail.order.status === "CONFIRMED" &&
+                orderDetail.order.agreed_price_per_unit_inr == null);
+            const canDecline = [
+              "DRAFT",
+              "COUNTER_OFFER_SENT",
+              "NEGOTIATING",
+              "PRICING_APPROVED",
+            ].includes(orderDetail.order.status);
+            const activeAssignments = orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN");
+            const allQcApproved =
+              activeAssignments.length > 0 &&
+              activeAssignments.every((a) => a.passed_units >= a.assigned_units);
+            const isQcCleared =
+              orderDetail.order.status === "QC_CLEARED" ||
+              (orderDetail.order.status === "ALLOCATION_APPROVED" && allQcApproved);
+
+            return (
+              <>
+                {needsPriceApproval && (
+                  <label className="field">
+                    {t("agreedUnitPriceLabel")}
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={agreedPrice || ""}
+                      onChange={(event) => setAgreedPrice(Number(event.target.value))}
+                    />
+                  </label>
                 )}
-                {orderDetail.order.status === "CONFIRMED" && (
-                  <>
-                    <Button
-                      onClick={() =>
-                        runAction(async () => {
-                          const p = await apiFetch<Record<string, unknown>>(
-                            `/api/leader/orders/${orderDetail.order.id}/pricing`,
-                            { method: "POST" },
-                          );
-                          setPricingInfo(p);
-                        })
-                      }
-                    >
-                      {t("checkMinPrice")}
-                    </Button>
-                    <Dialog>
-                      <DialogTrigger asChild>
+                {/* Approval-Gate Dominant Action Container (DESIGN.md §7) */}
+                {[
+                  "DRAFT",
+                  "CONFIRMED",
+                  "COUNTER_OFFER_SENT",
+                  "NEGOTIATING",
+                  "PRICING_APPROVED",
+                  "ALLOCATION_PROPOSED",
+                  "ALLOCATION_APPROVED",
+                  "QC_CLEARED",
+                ].includes(orderDetail.order.status) && (
+                  <div className="rounded-lg bg-[var(--brand-dark)] text-white p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="type-scale-xs uppercase text-rose-100">{t("nextStep")}</div>
+                      <div className="type-scale-sm mt-0.5">
+                        {needsPriceApproval && t("stepConfirmedHint")}
+                        {orderDetail.order.status === "COUNTER_OFFER_SENT" && t("stepCounterOfferHint")}
+                        {orderDetail.order.status === "NEGOTIATING" && t("stepNegotiatingHint")}
+                        {orderDetail.order.status === "PRICING_APPROVED" && t("stepAcceptOrderHint")}
+                        {orderDetail.order.status === "CONFIRMED" &&
+                          orderDetail.order.agreed_price_per_unit_inr != null &&
+                          t("stepPricingHint")}
+                        {orderDetail.order.status === "ALLOCATION_PROPOSED" && t("stepAllocProposedHint")}
+                        {orderDetail.order.status === "ALLOCATION_APPROVED" && !isQcCleared && t("stepAllocApprovedHint")}
+                        {isQcCleared && t("stepQcClearedHint")}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 ml-auto">
+                      {orderDetail.order.status === "ALLOCATION_APPROVED" && !isQcCleared && (
                         <Button
                           variant="approvalGate"
-                          disabled={!Number.isFinite(agreedPrice) || agreedPrice <= 0}
+                          onClick={() => {
+                            const el = document.getElementById("qc-queue");
+                            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            el?.focus();
+                          }}
                         >
-                          {t("approvePrice")}
+                          {t("goToQc")}
+                          <ArrowDown className="w-3.5 h-3.5" />
                         </Button>
-                      </DialogTrigger>
-                      <DialogContent>
-                        <DialogTitle>{t("approvePriceTitle")}</DialogTitle>
-                        <DialogDescription>
-                          {money(agreedPrice)} × {order.quantity} = {money(agreedPrice * order.quantity)} ({order.order_code})
-                        </DialogDescription>
-                        <div className="dialog-actions">
-                          <DialogClose asChild>
-                            <Button>{t("cancel")}</Button>
-                          </DialogClose>
-                          <DialogClose asChild>
+                      )}
+                      {isQcCleared && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() =>
+                            runAction(async () => {
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/payouts/initiate`, {
+                                method: "POST",
+                              });
+                            }, t("payoutInitiatedToast"))
+                          }
+                        >
+                          {t("initiatePayout")}
+                        </Button>
+                      )}
+                      {needsPriceApproval && (
+                        <Dialog>
+                          <DialogTrigger asChild>
                             <Button
                               variant="approvalGate"
-                              onClick={() =>
-                                runAction(async () => {
-                                  await apiFetch(`/api/leader/orders/${order.id}/approve-pricing`, {
-                                    method: "POST",
-                                    body: JSON.stringify({
-                                      leader_id: leaderId,
-                                      agreed_price_per_unit_inr: agreedPrice,
-                                    }),
-                                  });
-                                }, t("approvePrice"))
-                              }
+                              disabled={!Number.isFinite(agreedPrice) || agreedPrice <= 0}
                             >
-                              {t("confirmPrice")}
+                              {t("approvePrice")}
                             </Button>
-                          </DialogClose>
+                          </DialogTrigger>
+                          <DialogContent>
+                            <DialogTitle>{t("approvePriceTitle")}</DialogTitle>
+                            <DialogDescription>
+                              {money(agreedPrice)} × {order.quantity} = {money(agreedPrice * order.quantity)} ({order.order_code})
+                            </DialogDescription>
+                            <div className="dialog-actions">
+                              <DialogClose asChild>
+                                <Button>{t("cancel")}</Button>
+                              </DialogClose>
+                              <DialogClose asChild>
+                                <Button
+                                  variant="approvalGate"
+                                  onClick={() =>
+                                    runAction(async () => {
+                                      await apiFetch(`/api/leader/orders/${order.id}/approve-pricing`, {
+                                        method: "POST",
+                                        body: JSON.stringify({
+                                          leader_id: leaderId,
+                                          agreed_price_per_unit_inr: agreedPrice,
+                                        }),
+                                      });
+                                    }, t("approvePrice"))
+                                  }
+                                >
+                                  {t("confirmPrice")}
+                                </Button>
+                              </DialogClose>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
+                      )}
+                      {orderDetail.order.status === "PRICING_APPROVED" && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() =>
+                            runAction(async () => {
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/confirm`, {
+                                method: "POST",
+                                body: JSON.stringify({ leader_id: leaderId }),
+                              });
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, {
+                                method: "POST",
+                              });
+                            }, t("acceptOrder"))
+                          }
+                        >
+                          {t("acceptOrder")}
+                        </Button>
+                      )}
+                      {orderDetail.order.status === "CONFIRMED" &&
+                        orderDetail.order.agreed_price_per_unit_inr != null && (
+                          <Button
+                            variant="approvalGate"
+                            onClick={() =>
+                              runAction(async () => {
+                                await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, { method: "POST" });
+                              }, t("generateWorkPlan"))
+                            }
+                          >
+                            {t("generateWorkPlan")}
+                          </Button>
+                        )}
+                      {(orderDetail.order.status === "COUNTER_OFFER_SENT" ||
+                        orderDetail.order.status === "NEGOTIATING") && (
+                        <div className="flex flex-wrap items-end gap-2">
+                          <label className="field">
+                            {t("buyerRevisedOfferLabel")}
+                            <input
+                              type="number"
+                              min={1}
+                              step="1"
+                              value={revisedBuyerOffer || ""}
+                              onChange={(e) => setRevisedBuyerOffer(Number(e.target.value))}
+                            />
+                          </label>
+                          <Button
+                            variant="primary"
+                            disabled={!Number.isFinite(revisedBuyerOffer) || revisedBuyerOffer <= 0}
+                            onClick={() =>
+                              runAction(async () => {
+                                await apiFetch(`/api/leader/orders/${order.id}/buyer-revised-offer`, {
+                                  method: "POST",
+                                  body: JSON.stringify({
+                                    offered_price_per_unit_inr: revisedBuyerOffer,
+                                  }),
+                                });
+                                setAgreedPrice(revisedBuyerOffer);
+                              }, t("recordBuyerRevisedOffer"))
+                            }
+                          >
+                            {t("recordBuyerRevisedOffer")}
+                          </Button>
                         </div>
-                      </DialogContent>
-                    </Dialog>
-                  </>
-                )}
-                {(orderDetail.order.status === "COUNTER_OFFER_SENT" ||
-                  orderDetail.order.status === "NEGOTIATING") && (
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="field">
-                      {t("buyerRevisedOfferLabel")}
-                      <input
-                        type="number"
-                        min={1}
-                        step="1"
-                        value={revisedBuyerOffer || ""}
-                        onChange={(e) => setRevisedBuyerOffer(Number(e.target.value))}
-                      />
-                    </label>
-                    <Button
-                      variant="primary"
-                      disabled={!Number.isFinite(revisedBuyerOffer) || revisedBuyerOffer <= 0}
-                      onClick={() =>
-                        runAction(async () => {
-                          await apiFetch(`/api/leader/orders/${order.id}/buyer-revised-offer`, {
-                            method: "POST",
-                            body: JSON.stringify({
-                              offered_price_per_unit_inr: revisedBuyerOffer,
-                            }),
-                          });
-                          setAgreedPrice(revisedBuyerOffer);
-                        }, t("recordBuyerRevisedOffer"))
-                      }
-                    >
-                      {t("recordBuyerRevisedOffer")}
-                    </Button>
+                      )}
+                      {orderDetail.order.status === "ALLOCATION_PROPOSED" && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() =>
+                            runAction(async () => {
+                              const overridesPayload = Object.entries(overrides)
+                                .map(([assignment_id, ov]) => {
+                                  const orig = orderDetail.assignments.find((x) => x.id === assignment_id);
+                                  const origMemberId =
+                                    orig?.member_id ||
+                                    members.find((m) => m.name === orig?.member_name)?.id ||
+                                    "";
+                                  if (
+                                    !orig ||
+                                    (ov.new_member_id === origMemberId && ov.assigned_units === orig.assigned_units)
+                                  ) {
+                                    return null;
+                                  }
+                                  return {
+                                    assignment_id,
+                                    new_member_id: ov.new_member_id || origMemberId,
+                                    assigned_units: ov.assigned_units,
+                                    reason: ov.reason.trim() || "Leader adjustment",
+                                  };
+                                })
+                                .filter(Boolean);
+                              const newAssignmentsPayload = addedRows
+                                .filter((r) => r.assigned_units > 0 && r.member_id)
+                                .map((r) => ({
+                                  task_id: r.task_id,
+                                  member_id: r.member_id,
+                                  assigned_units: r.assigned_units,
+                                  reason: r.reason.trim() || "Leader manual split",
+                                }));
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/approve-allocation`, {
+                                method: "POST",
+                                body: JSON.stringify({
+                                  leader_id: leaderId,
+                                  overrides: overridesPayload,
+                                  new_assignments: newAssignmentsPayload,
+                                }),
+                              });
+                              setOverrides({});
+                              setAddedRows([]);
+                            }, t("approveAllocation"))
+                          }
+                        >
+                          {t("approveAllocation")}
+                        </Button>
+                      )}
+                      {canDecline && (
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <Button variant="danger">{t("declineOrder")}</Button>
+                          </DialogTrigger>
+                          <DialogContent>
+                            <DialogTitle>{t("declineOrderTitle")}</DialogTitle>
+                            <DialogDescription>{t("declineOrderDesc")}</DialogDescription>
+                            <div className="dialog-actions">
+                              <DialogClose asChild>
+                                <Button>{t("cancel")}</Button>
+                              </DialogClose>
+                              <DialogClose asChild>
+                                <Button
+                                  variant="danger"
+                                  onClick={() =>
+                                    runAction(async () => {
+                                      await apiFetch(`/api/leader/orders/${orderDetail.order.id}/decline`, {
+                                        method: "POST",
+                                        body: JSON.stringify({ leader_id: leaderId }),
+                                      });
+                                    }, t("declineOrder"))
+                                  }
+                                >
+                                  {t("confirmDecline")}
+                                </Button>
+                              </DialogClose>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
+                      )}
+                    </div>
                   </div>
                 )}
-                {orderDetail.order.status === "PRICING_APPROVED" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() =>
-                      runAction(async () => {
-                        await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, { method: "POST" });
-                      }, t("generateWorkPlan"))
-                    }
-                  >
-                    {t("generateWorkPlan")}
-                  </Button>
-                )}
-                {orderDetail.order.status === "ALLOCATION_PROPOSED" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() =>
-                      runAction(async () => {
-                        const overridesPayload = Object.entries(overrides)
-                          .map(([assignment_id, ov]) => {
-                            const orig = orderDetail.assignments.find((x) => x.id === assignment_id);
-                            const origMemberId =
-                              orig?.member_id ||
-                              members.find((m) => m.name === orig?.member_name)?.id ||
-                              "";
-                            if (
-                              !orig ||
-                              (ov.new_member_id === origMemberId && ov.assigned_units === orig.assigned_units)
-                            ) {
-                              return null;
-                            }
-                            return {
-                              assignment_id,
-                              new_member_id: ov.new_member_id || origMemberId,
-                              assigned_units: ov.assigned_units,
-                              reason: ov.reason.trim() || "Leader adjustment",
-                            };
-                          })
-                          .filter(Boolean);
-                        const newAssignmentsPayload = addedRows
-                          .filter((r) => r.assigned_units > 0 && r.member_id)
-                          .map((r) => ({
-                            task_id: r.task_id,
-                            member_id: r.member_id,
-                            assigned_units: r.assigned_units,
-                            reason: r.reason.trim() || "Leader manual split",
-                          }));
-                        await apiFetch(`/api/leader/orders/${orderDetail.order.id}/approve-allocation`, {
-                          method: "POST",
-                          body: JSON.stringify({
-                            leader_id: leaderId,
-                            overrides: overridesPayload,
-                            new_assignments: newAssignmentsPayload,
-                          }),
-                        });
-                        setOverrides({});
-                        setAddedRows([]);
-                      }, t("approveAllocation"))
-                    }
-                  >
-                    {t("approveAllocation")}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+              </>
+            );
+          })()}
 
-          {/* Inline Extraction Confidence & Source Spans */}
+          {/* Inline Extraction Values */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {orderDetail.extracted_fields.map((f) => (
               <div
@@ -391,54 +480,117 @@ export function OrderReview({
                     : "border-[var(--border-neutral)] bg-[var(--bg-surface-muted)]"
                 }`}
               >
-                <div className="flex justify-between type-scale-xs">
-                  <span className="uppercase">
-                    {fieldLabelKeys[f.field_name] ? t(fieldLabelKeys[f.field_name]) : humanize(f.field_name)}
-                  </span>
-                  <span>{t("confidencePct", { pct: Math.round(f.confidence * 100) })}</span>
+                <div className="type-scale-xs uppercase text-[var(--text-secondary)]">
+                  {fieldLabelKeys[f.field_name] ? t(fieldLabelKeys[f.field_name]) : humanize(f.field_name)}
                 </div>
                 <div className="type-scale-sm font-bold mt-0.5">{displayField(f)}</div>
-                <div className="type-scale-xs text-[var(--text-secondary)]">
-                  {t("spanLabel")}: "{f.source_span ? tData(f.source_span) : t("none")}"
-                </div>
               </div>
             ))}
           </div>
 
-          {pricingInfo && (
-            <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface-muted)] p-2.5 type-scale-xs space-y-1">
-              {pricingInfo.recommendation === "INSUFFICIENT_DATA" ? (
-                <div className="font-bold text-[var(--status-warning)]">
-                  {t("cannotComputeCostBasis", {
-                    note: tData(String(pricingInfo.market_trend_note || "")) || t("missingCatalogueData"),
-                  })}
-                </div>
-              ) : (
-                <>
-                  <div className="font-bold flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>
-                      {t("mvpLine", {
-                        mvp: String(pricingInfo.minimum_viable_price_per_unit_inr),
-                        rec: tData(String(pricingInfo.recommendation)),
-                      })}
-                    </span>
+          {pricingInfo && (() => {
+            const rec = String(pricingInfo.recommendation || "");
+            const recTone =
+              rec === "ACCEPT"
+                ? {
+                    box: "border-[var(--status-success)] bg-[var(--status-success-bg)]",
+                    title: "text-[var(--status-success)]",
+                  }
+                : rec === "DECLINE"
+                  ? {
+                      box: "border-[var(--status-danger)] bg-[var(--status-danger-bg)]",
+                      title: "text-[var(--status-danger)]",
+                    }
+                  : {
+                      box: "border-[var(--status-warning)] bg-[var(--status-warning-bg)]",
+                      title: "text-[var(--status-warning)]",
+                    };
+            return (
+              <div className={`rounded-lg border-2 p-3 space-y-1 ${recTone.box}`}>
+                {rec === "INSUFFICIENT_DATA" ? (
+                  <div className="type-scale-sm font-bold text-[var(--status-warning)]">
+                    {t("cannotComputeCostBasis", {
+                      note: tData(String(pricingInfo.market_trend_note || "")) || t("missingCatalogueData"),
+                    })}
                   </div>
-                  <div>
-                    {t("materialLabel")} ₹{String(pricingInfo.material_cost_per_unit_inr)} • {t("labourLabel")} ₹
-                    {String(pricingInfo.labour_cost_per_unit_inr)} • {t("overheadLabel")} ₹
-                    {String(pricingInfo.overhead_per_unit_inr)} • {t("marginLabel")} ₹
-                    {String(pricingInfo.margin_per_unit_inr)}
-                  </div>
-                  <div className="text-[var(--status-warning)]">{tData(String(pricingInfo.market_trend_note))}</div>
-                </>
-              )}
-            </div>
-          )}
+                ) : (
+                  <>
+                    <div className={`text-[15px] sm:text-[17px] font-extrabold tracking-tight flex items-center gap-1.5 ${recTone.title}`}>
+                      <IndianRupee className="w-[17px] h-[17px]" strokeWidth={2.25} />
+                      <span>
+                        {t("mvpLine", {
+                          mvp: String(pricingInfo.minimum_viable_price_per_unit_inr),
+                          rec: tData(rec),
+                        })}
+                      </span>
+                    </div>
+                    <div className="type-scale-sm font-semibold text-[var(--text-primary)]">
+                      {t("materialLabel")} ₹{String(pricingInfo.material_cost_per_unit_inr)} • {t("labourLabel")} ₹
+                      {String(pricingInfo.labour_cost_per_unit_inr)} • {t("overheadLabel")} ₹
+                      {String(pricingInfo.overhead_per_unit_inr)} • {t("marginLabel")} ₹
+                      {String(pricingInfo.margin_per_unit_inr)}
+                    </div>
+                    <div className="type-scale-xs text-[var(--status-warning)]">{tData(String(pricingInfo.market_trend_note))}</div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           {orderDetail.assignments.length > 0 && (() => {
+            const isProductionOrLater = ![
+              "DRAFT",
+              "CONFIRMED",
+              "COUNTER_OFFER_SENT",
+              "NEGOTIATING",
+              "PRICING_APPROVED",
+              "ALLOCATION_PROPOSED",
+            ].includes(orderDetail.order.status);
             const canEdit = orderDetail.order.status === "ALLOCATION_PROPOSED";
             const visibleAssignments = orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN");
+
+            if (isProductionOrLater) {
+              return (
+                <div className="space-y-2">
+                  <div className="type-scale-xs uppercase text-[var(--text-secondary)]">
+                    {t("workAllocation")}
+                  </div>
+                  <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("colStep")}</TableHead>
+                          <TableHead>{t("colMember")}</TableHead>
+                          <TableHead>{t("colAssigned")}</TableHead>
+                          <TableHead>{t("colPassed")}</TableHead>
+                          <TableHead>{t("colTime")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <tbody>
+                        {visibleAssignments.map((a) => {
+                          const task = (orderDetail.tasks || []).find((tk) => tk.id === a.task_id);
+                          const stepName = task
+                            ? stepLabelKeys[task.step_name]
+                              ? t(stepLabelKeys[task.step_name])
+                              : humanize(task.step_name)
+                            : t("orderTasksFallback");
+                          return (
+                            <TableRow key={a.id}>
+                              <TableCell className="font-semibold">{stepName}</TableCell>
+                              <TableCell className="font-bold">{tData(a.member_name)}</TableCell>
+                              <TableCell>{a.assigned_units}{t("unitsShort")}</TableCell>
+                              <TableCell>{a.passed_units}{t("unitsShort")}</TableCell>
+                              <TableCell>{a.estimated_minutes}{t("minutesShort")}</TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </tbody>
+                    </Table>
+                  </div>
+                </div>
+              );
+            }
+
             const taskGroups =
               orderDetail.tasks && orderDetail.tasks.length > 0
                 ? orderDetail.tasks.map((t) => ({
@@ -520,9 +672,11 @@ export function OrderReview({
                                 : "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning)]"
                             }`}
                           >
-                            {allocatedUnits} / {task.total_units} units
+                            {allocatedUnits} / {task.total_units} {t("unitsShort")}
                             {!isExact &&
-                              (remainingUnits > 0 ? ` (${remainingUnits} left)` : ` (${Math.abs(remainingUnits)} over)`)}
+                              (remainingUnits > 0
+                                ? ` ${t("unitsLeftShort", { count: remainingUnits })}`
+                                : ` ${t("unitsOverShort", { count: Math.abs(remainingUnits) })}`)}
                           </span>
                           {canEdit && members.length > 0 && task.id !== "all" && (
                             <Button
@@ -573,7 +727,7 @@ export function OrderReview({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               {canEdit && members.length > 0 ? (
                                 <select
-                                  aria-label={`Assign member for ${task.step_name} (${a.member_name})`}
+                                  aria-label={t("assignMemberAria", { step: task.step_name, member: a.member_name })}
                                   value={currentOv.new_member_id}
                                   onChange={(e) =>
                                     setOverrides((prev) => ({
@@ -601,7 +755,7 @@ export function OrderReview({
                                   <div className="flex items-center gap-1">
                                     <button
                                       type="button"
-                                      aria-label={`Decrease units for ${a.member_name}`}
+                                      aria-label={t("decreaseUnitsAria", { member: a.member_name })}
                                       disabled={currentOv.assigned_units <= 0}
                                       onClick={() =>
                                         setOverrides((prev) => ({
@@ -619,7 +773,7 @@ export function OrderReview({
                                     <input
                                       type="number"
                                       min={0}
-                                      aria-label={`Units for ${a.member_name}`}
+                                      aria-label={t("unitsForAria", { member: a.member_name })}
                                       value={currentOv.assigned_units}
                                       onChange={(e) => {
                                         const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
@@ -635,7 +789,7 @@ export function OrderReview({
                                     />
                                     <button
                                       type="button"
-                                      aria-label={`Increase units for ${a.member_name}`}
+                                      aria-label={t("increaseUnitsAria", { member: a.member_name })}
                                       onClick={() =>
                                         setOverrides((prev) => ({
                                           ...prev,
@@ -672,11 +826,26 @@ export function OrderReview({
                               </div>
                             </div>
 
-                            {isExpanded && (
-                              <div className="rounded bg-[var(--bg-surface-muted)] p-2 text-[var(--text-secondary)]">
-                                {tData(a.solver_explanation)}
-                              </div>
-                            )}
+                            {isExpanded && (() => {
+                              const parsed = formatSolverExplanation(a.solver_explanation, lang);
+                              return (
+                                <div className="rounded bg-[var(--bg-surface-muted)] p-2.5 text-[var(--text-secondary)] space-y-1.5">
+                                  <div className="text-[var(--text-primary)]">{parsed.summary}</div>
+                                  {parsed.alternatives.length > 0 && (
+                                    <div className="pt-1 border-t border-[var(--border-neutral)]">
+                                      <div className="font-semibold text-[var(--text-primary)]">
+                                        {t("solverAlternativesLabel")}:
+                                      </div>
+                                      <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+                                        {parsed.alternatives.map((alt, idx) => (
+                                          <li key={idx}>{alt}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {isChanged && (
                               <input
@@ -706,7 +875,7 @@ export function OrderReview({
                           className="rounded border border-dashed border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2 type-scale-xs flex flex-wrap items-center justify-between gap-2"
                         >
                           <select
-                            aria-label={`New member for ${task.step_name}`}
+                            aria-label={t("newMemberForAria", { step: task.step_name })}
                             value={added.member_id}
                             onChange={(e) =>
                               setAddedRows((prev) =>
@@ -781,20 +950,23 @@ export function OrderReview({
             );
           })()}
 
-          <SupplierAndCounterOfferPanel
-            orderId={orderDetail.order.id}
-            leaderId={leaderId}
-            orderStatus={orderDetail.order.status}
-            materials={materials}
-            recommendation={String(pricingInfo?.recommendation || "")}
-            buyerOffer={orderDetail.order.offered_price_per_unit_inr}
-            mvpPrice={
-              pricingInfo?.minimum_viable_price_per_unit_inr != null
-                ? Number(pricingInfo.minimum_viable_price_per_unit_inr)
-                : null
-            }
-            onCounterOfferSent={() => refresh(t("counterOfferSentToast"))}
-          />
+          {["DRAFT", "COUNTER_OFFER_SENT", "NEGOTIATING"].includes(orderDetail.order.status) && (
+            <SupplierAndCounterOfferPanel
+              orderId={orderDetail.order.id}
+              leaderId={leaderId}
+              orderStatus={orderDetail.order.status}
+              sentCounterOffer={orderDetail.sent_counter_offer}
+              materials={materials}
+              recommendation={String(pricingInfo?.recommendation || "")}
+              buyerOffer={orderDetail.order.offered_price_per_unit_inr}
+              mvpPrice={
+                pricingInfo?.minimum_viable_price_per_unit_inr != null
+                  ? Number(pricingInfo.minimum_viable_price_per_unit_inr)
+                  : null
+              }
+              onCounterOfferSent={() => refresh(t("counterOfferSentToast"))}
+            />
+          )}
 
           {(orderDetail.blockers || []).filter((b) => b.status === "OPEN").length > 0 && (
             <div className="space-y-2">
@@ -840,17 +1012,29 @@ export function OrderReview({
             </div>
           )}
 
-          {orderDetail.assignments.length > 0 && (
-            <SideBySideQCQueue
-              orderId={orderDetail.order.id}
-              leaderId={leaderId}
-              members={members}
-              qualityRotation={orderDetail.quality_rotation}
-              assignments={orderDetail.assignments}
-              rubric={orderDetail.rubric}
-              onRecorded={() => refresh(t("qualityDecisionRecorded"))}
-            />
-          )}
+          {orderDetail.assignments.length > 0 &&
+            [
+              "ALLOCATION_APPROVED",
+              "IN_PRODUCTION",
+              "QC_PENDING",
+              "QC_CLEARED",
+              "PAYOUT_PENDING",
+              "PAYOUT_APPROVED",
+              "DISPUTED",
+              "DISBURSED",
+            ].includes(orderDetail.order.status) && (
+              <SideBySideQCQueue
+                orderId={orderDetail.order.id}
+                leaderId={leaderId}
+                members={members}
+                tasks={orderDetail.tasks}
+                qualityRotation={orderDetail.quality_rotation}
+                assignments={orderDetail.assignments}
+                qcChecks={orderDetail.qc_checks}
+                rubric={orderDetail.rubric}
+                onRecorded={() => refresh(t("qualityDecisionRecorded"))}
+              />
+            )}
         </fieldset>
       )}
     </Card>
