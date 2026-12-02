@@ -46,6 +46,22 @@ services:
       timeout: 5s
       retries: 12
 
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: arq app.worker.WorkerSettings
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://sakhisetu:sakhisetu@postgres:5432/sakhisetu
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend-leader:
     build:
       context: ./frontend-leader

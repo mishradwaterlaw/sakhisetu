@@ -102,32 +102,38 @@ def initiate_payout_batch(
         select(Member).where(Member.shg_id == order.shg_id, Member.is_active.is_(True))
     ).all()
     selected_set = set(rotation.selected_member_ids or [])
+    comms_ids: list[str] = []
     for m in all_members:
         is_reviewer = m.id in selected_set
-        db.add(
-            CommsLog(
-                shg_id=order.shg_id,
-                recipient_member_id=m.id,
-                channel=m.default_channel,
-                language=m.preferred_language,
-                message_category="GROUP_PAYOUT_NOTICE",
-                fact_text=f"Order {order.order_code} payout of ₹{batch.total_amount_inr:.2f} is pending group review.",
-                action_text=(
-                    "You are on the rotating review committee for this cycle."
-                    if is_reviewer
-                    else "The rotating member committee is reviewing the group split."
-                ),
-                request_text=(
-                    "Review and confirm or flag any concern."
-                    if is_reviewer
-                    else "No action needed now; you will receive the group approval notice before disbursement."
-                ),
-                is_replayable=True,
-            )
+        log = CommsLog(
+            shg_id=order.shg_id,
+            recipient_member_id=m.id,
+            channel=m.default_channel,
+            language=m.preferred_language,
+            message_category="GROUP_PAYOUT_NOTICE",
+            fact_text=f"Order {order.order_code} payout of ₹{batch.total_amount_inr:.2f} is pending group review.",
+            action_text=(
+                "You are on the rotating review committee for this cycle."
+                if is_reviewer
+                else "The rotating member committee is reviewing the group split."
+            ),
+            request_text=(
+                "Review and confirm or flag any concern."
+                if is_reviewer
+                else "No action needed now; you will receive the group approval notice before disbursement."
+            ),
+            delivery_status="QUEUED",
+            is_replayable=True,
         )
+        db.add(log)
+        db.flush()
+        comms_ids.append(log.id)
 
     batch.group_notice_sent = True
     db.flush()
+    from app.services.notifications import enqueue_comms_dispatch
+
+    enqueue_comms_dispatch(comms_ids, db=db)
     return batch
 
 
@@ -253,20 +259,23 @@ def approve_payout_by_committee(
     order_code = order.order_code if order else batch.order_id
 
     # 1. Group-level approval broadcast FIRST (§7)
+    comms_ids: list[str] = []
     for m in all_members:
-        db.add(
-            CommsLog(
-                shg_id=batch.shg_id,
-                recipient_member_id=m.id,
-                channel=m.default_channel,
-                language=m.preferred_language,
-                message_category="GROUP_APPROVAL_BROADCAST",
-                fact_text=f"GROUP DECISION: Payout of ₹{batch.total_amount_inr:.2f} for {order_code} was approved by the rotating committee ({len(approved_member_ids)}/{len(selected_ids)}).",
-                action_text=f"Contest window is open for {contest_window_hours}h for any member.",
-                request_text="Reply or press 9 to raise an objection if your count looks wrong.",
-                is_replayable=True,
-            )
+        log = CommsLog(
+            shg_id=batch.shg_id,
+            recipient_member_id=m.id,
+            channel=m.default_channel,
+            language=m.preferred_language,
+            message_category="GROUP_APPROVAL_BROADCAST",
+            fact_text=f"GROUP DECISION: Payout of ₹{batch.total_amount_inr:.2f} for {order_code} was approved by the rotating committee ({len(approved_member_ids)}/{len(selected_ids)}).",
+            action_text=f"Contest window is open for {contest_window_hours}h for any member.",
+            request_text="Reply or press 9 to raise an objection if your count looks wrong.",
+            delivery_status="QUEUED",
+            is_replayable=True,
         )
+        db.add(log)
+        db.flush()
+        comms_ids.append(log.id)
     batch.group_approval_broadcast_sent = True
 
     # 2. Individual replayable earnings read-backs AFTER group broadcast
@@ -274,21 +283,26 @@ def approve_payout_by_committee(
         m = db.get(Member, item["member_id"])
         if not m:
             continue
-        db.add(
-            CommsLog(
-                shg_id=batch.shg_id,
-                recipient_member_id=m.id,
-                channel=m.default_channel,
-                language=m.preferred_language,
-                message_category="EARNINGS_READBACK",
-                fact_text=f"Your earnings for {order_code}: {item['units']} passed units = ₹{item['amount_inr']:.2f}.",
-                action_text="This record is saved and replayable anytime.",
-                request_text="Confirm if accurate, or raise a contest before the window closes.",
-                is_replayable=True,
-            )
+        log = CommsLog(
+            shg_id=batch.shg_id,
+            recipient_member_id=m.id,
+            channel=m.default_channel,
+            language=m.preferred_language,
+            message_category="EARNINGS_READBACK",
+            fact_text=f"Your earnings for {order_code}: {item['units']} passed units = ₹{item['amount_inr']:.2f}.",
+            action_text="This record is saved and replayable anytime.",
+            request_text="Confirm if accurate, or raise a contest before the window closes.",
+            delivery_status="QUEUED",
+            is_replayable=True,
         )
+        db.add(log)
+        db.flush()
+        comms_ids.append(log.id)
 
     db.flush()
+    from app.services.notifications import enqueue_comms_dispatch
+
+    enqueue_comms_dispatch(comms_ids, db=db)
     return {
         "batch": batch,
         "required_quorum": required_quorum,

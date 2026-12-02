@@ -103,3 +103,175 @@ def janai_cafe_inbound(body: JanAICafeIn, db: Session = Depends(get_db)):
         "clarification_prompt": outcome.clarification_prompt,
         "onboarding_played": outcome.onboarding_played,
     }
+
+
+@router.api_route("/exotel/comms/{comms_id}", methods=["GET", "POST"])
+def exotel_comms_exoml(comms_id: str, db: Session = Depends(get_db)):
+    """Serve ExoML spoken script for an outbound voice notification queued via CommsLog."""
+    from app.models.governance import CommsLog
+
+    log = db.get(CommsLog, comms_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="CommsLog not found")
+    prompt = OutboundChoicePrompt(
+        fact=log.fact_text,
+        action=log.action_text,
+        request=log.request_text,
+        language=log.language or "kn",
+    )
+    return Response(content=build_exoml_response(prompt), media_type="application/xml")
+
+
+class ExotelSelfServiceIn(BaseModel):
+    From: str | None = None
+    sender_phone: str | None = None
+    digits: str | None = None
+    shg_id: str | None = None
+
+
+@router.post("/exotel/self-service")
+def exotel_member_self_service(body: ExotelSelfServiceIn, db: Session = Depends(get_db)):
+    """Automated member self-service IVR: Press 1=job allocation, 2=earnings, 3=replay last message, 4=report."""
+    from sqlalchemy import select
+
+    from app.models.governance import CommsLog
+    from app.models.intake import Order
+    from app.models.money import LedgerAccount, PayoutBatch
+    from app.models.people import Member
+    from app.models.planning import Task, TaskAssignment
+    from app.security import blind_index
+
+    phone = body.From or body.sender_phone
+    if not phone:
+        prompt = OutboundChoicePrompt(
+            fact="Welcome to SakhiSetu member helpline.",
+            action="We could not read your phone number.",
+            request="Please call from your registered number.",
+            language="en",
+        )
+        return Response(content=build_exoml_response(prompt), media_type="application/xml")
+
+    p_hash = blind_index(phone)
+    stmt = select(Member).where(Member.phone_hash == p_hash, Member.is_active.is_(True))
+    if body.shg_id:
+        stmt = stmt.where(Member.shg_id == body.shg_id)
+    member = db.scalar(stmt)
+    if not member:
+        prompt = OutboundChoicePrompt(
+            fact="Your number is not registered with a SakhiSetu group.",
+            action="Ask your SHG leader to add your phone number.",
+            request="Thank you for calling.",
+            language="en",
+        )
+        return Response(content=build_exoml_response(prompt), media_type="application/xml")
+
+    digits = (body.digits or "").strip()
+    lang = member.preferred_language or "kn"
+
+    if not digits:
+        prompt = OutboundChoicePrompt(
+            fact=f"Namaste {member.name}.",
+            action="Welcome to SakhiSetu automated member helpline.",
+            request="Choose what you want to hear.",
+            language=lang,
+            options=[
+                ChoiceOption("JOB_ALLOCATION", "your current job allocation", "1"),
+                ChoiceOption("EARNINGS", "your earnings and payout status", "2"),
+                ChoiceOption("REPLAY_LAST", "your latest message replay", "3"),
+                ChoiceOption("REPORT_STATUS", "report a blocker or finished work", "4"),
+            ],
+        )
+        return Response(
+            content=build_exoml_response(prompt, gather_action_url="/api/webhooks/exotel/self-service"),
+            media_type="application/xml",
+        )
+
+    if digits == "1":
+        assignments = db.scalars(
+            select(TaskAssignment)
+            .where(
+                TaskAssignment.member_id == member.id,
+                TaskAssignment.status.in_(["APPROVED", "IN_PROGRESS", "PROPOSED"]),
+                TaskAssignment.assigned_units > 0,
+            )
+            .order_by(TaskAssignment.created_at.desc())
+        ).all()
+        if not assignments:
+            fact = "You have no active work assignments right now."
+        else:
+            parts = []
+            for a in assignments[:3]:
+                order = db.get(Order, a.order_id)
+                task = db.get(Task, a.task_id)
+                o_code = order.order_code if order else "order"
+                step = task.step_name if task else "task"
+                parts.append(f"{o_code} {step}: {a.assigned_units} units, {a.completed_units} completed")
+            fact = "Your current job allocations: " + "; ".join(parts) + "."
+        prompt = OutboundChoicePrompt(
+            fact=fact,
+            action="This allocation is saved in your group record.",
+            request="Press 2 for earnings, 3 for latest message, or hang up.",
+            language=lang,
+            options=[
+                ChoiceOption("EARNINGS", "earnings", "2"),
+                ChoiceOption("REPLAY_LAST", "latest message", "3"),
+            ],
+        )
+        return Response(
+            content=build_exoml_response(prompt, gather_action_url="/api/webhooks/exotel/self-service"),
+            media_type="application/xml",
+        )
+
+    if digits == "2":
+        acct = db.scalar(select(LedgerAccount).where(LedgerAccount.member_id == member.id))
+        bal = acct.balance_inr if acct else 0.0
+        latest_batch = db.scalar(
+            select(PayoutBatch).where(PayoutBatch.shg_id == member.shg_id).order_by(PayoutBatch.created_at.desc())
+        )
+        batch_info = (
+            f"Latest group payout batch is {latest_batch.status}."
+            if latest_batch
+            else "No group payout batches yet."
+        )
+        prompt = OutboundChoicePrompt(
+            fact=f"Your recorded ledger balance is {bal:.2f} rupees. {batch_info}",
+            action="No payout happens without rotating committee review.",
+            request="Press 1 for job allocations or hang up.",
+            language=lang,
+            options=[ChoiceOption("JOB_ALLOCATION", "job allocations", "1")],
+        )
+        return Response(
+            content=build_exoml_response(prompt, gather_action_url="/api/webhooks/exotel/self-service"),
+            media_type="application/xml",
+        )
+
+    if digits == "3":
+        latest_log = db.scalar(
+            select(CommsLog)
+            .where(CommsLog.recipient_member_id == member.id, CommsLog.is_replayable.is_(True))
+            .order_by(CommsLog.created_at.desc())
+        )
+        if not latest_log:
+            prompt = OutboundChoicePrompt(
+                fact="You have no saved messages yet.",
+                action="New allocations and payout notices will appear here.",
+                request="Thank you for calling SakhiSetu.",
+                language=lang,
+            )
+        else:
+            prompt = OutboundChoicePrompt(
+                fact=latest_log.fact_text,
+                action=latest_log.action_text,
+                request=latest_log.request_text,
+                language=latest_log.language or lang,
+            )
+        return Response(content=build_exoml_response(prompt), media_type="application/xml")
+
+    # digits == "4" or anything else -> prompt for blocker/finished work
+    prompt = OutboundChoicePrompt(
+        fact="To report a blocker or finished work, stay on the line or call the main intake menu.",
+        action="Press 2 for a blocker or 3 for finished work on the main intake menu.",
+        request="Your SHG leader will be notified immediately.",
+        language=lang,
+    )
+    return Response(content=build_exoml_response(prompt), media_type="application/xml")

@@ -846,8 +846,21 @@ def approve_allocation(order_id: str, body: ApproveAllocationIn, db: Session = D
             if a.status == "PROPOSED":
                 a.status = "APPROVED"
         _ensure_order_quality_rotation(db, order, assignments)
+        db.flush()
+        from app.services.notifications import enqueue_comms_dispatch, queue_allocation_notifications
+
+        comms_ids = queue_allocation_notifications(db, order_id=order_id)
         db.commit()
-        return {"order_id": order.id, "status": order.status, "approval_id": approval.id}
+        dispatch_info = enqueue_comms_dispatch(comms_ids, db=db)
+        if dispatch_info.get("mode") == "inline_fallback":
+            db.commit()
+        return {
+            "order_id": order.id,
+            "status": order.status,
+            "approval_id": approval.id,
+            "notifications_queued": len(comms_ids),
+            "dispatch_mode": dispatch_info.get("mode"),
+        }
     except StateTransitionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -880,7 +893,14 @@ def record_qc(order_id: str, body: QCRecordIn, db: Session = Depends(get_db)):
             outcome=body.outcome,
             flag_reason=body.flag_reason,
         )
+        from app.services.notifications import enqueue_comms_dispatch, queue_qc_coaching_notification
+
+        comms_ids = queue_qc_coaching_notification(db, qc_check_id=qc.id)
         db.commit()
+        if comms_ids:
+            dispatch_info = enqueue_comms_dispatch(comms_ids, db=db)
+            if dispatch_info.get("mode") == "inline_fallback":
+                db.commit()
         return {"qc_check_id": qc.id, "outcome": qc.outcome, "rotation_id": qc.rotation_id}
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -998,12 +1018,22 @@ def approve_recovery(blocker_id: str, body: ApproveRecoveryIn, db: Session = Dep
             db.flush()
             created_assignment_ids.append(new_ta.id)
 
+    from app.services.notifications import enqueue_comms_dispatch, queue_blocker_recovery_notifications
+
+    comms_ids = queue_blocker_recovery_notifications(
+        db, blocker_id=blocker.id, created_assignment_ids=created_assignment_ids
+    )
     db.commit()
+    if comms_ids:
+        dispatch_info = enqueue_comms_dispatch(comms_ids, db=db)
+        if dispatch_info.get("mode") == "inline_fallback":
+            db.commit()
     return {
         "blocker_id": blocker.id,
         "status": blocker.status,
         "approval_id": approval.id,
         "created_assignment_ids": created_assignment_ids,
+        "notifications_queued": len(comms_ids),
     }
 
 
@@ -1422,3 +1452,82 @@ def set_member_workload_preference(member_id: str, body: WorkloadPreferenceIn, d
     m.workload_preference = body.workload_preference
     db.commit()
     return {"member_id": m.id, "workload_preference": m.workload_preference}
+
+
+class GroupBroadcastIn(BaseModel):
+    leader_id: str
+    fact_text: str
+    action_text: str = "Group notice from your SHG leader."
+    request_text: str = "Reply or call our helpline if you have questions."
+    member_ids: list[str] | None = None
+    defer_seconds: int = 0
+
+
+@router.post("/shgs/{shg_id}/broadcast")
+def send_group_broadcast(shg_id: str, body: GroupBroadcastIn, db: Session = Depends(get_db)):
+    """Queue and dispatch (or schedule) a multi-channel broadcast to SHG members."""
+    from app.services.notifications import enqueue_comms_dispatch, queue_group_broadcast
+
+    shg = db.get(SHG, shg_id)
+    if not shg:
+        raise HTTPException(status_code=404, detail="SHG not found")
+    leader = db.get(Member, body.leader_id)
+    if not leader or leader.shg_id != shg_id or leader.role != "leader":
+        raise HTTPException(status_code=403, detail="Only group leader can send group broadcasts")
+
+    comms_ids = queue_group_broadcast(
+        db,
+        shg_id=shg_id,
+        fact_text=body.fact_text,
+        action_text=body.action_text,
+        request_text=body.request_text,
+        member_ids=body.member_ids,
+    )
+    db.commit()
+    dispatch_info = enqueue_comms_dispatch(comms_ids, defer_seconds=max(0, body.defer_seconds), db=db)
+    if dispatch_info.get("mode") == "inline_fallback":
+        db.commit()
+    return {
+        "shg_id": shg_id,
+        "queued": len(comms_ids),
+        "defer_seconds": max(0, body.defer_seconds),
+        "dispatch_mode": dispatch_info.get("mode"),
+        "comms_ids": comms_ids,
+    }
+
+
+@router.get("/shgs/{shg_id}/comms")
+def list_shg_comms(shg_id: str, limit: int = 50, db: Session = Depends(get_db)):
+    """List outbound CommsLog records (queued, scheduled, and dispatched) for the SHG."""
+    from app.models.governance import CommsLog
+
+    shg = db.get(SHG, shg_id)
+    if not shg:
+        raise HTTPException(status_code=404, detail="SHG not found")
+    logs = db.scalars(
+        select(CommsLog)
+        .where(CommsLog.shg_id == shg_id)
+        .order_by(CommsLog.created_at.desc())
+        .limit(min(max(limit, 1), 200))
+    ).all()
+    member_names = {
+        m.id: m.name for m in db.scalars(select(Member).where(Member.shg_id == shg_id)).all()
+    }
+    return {
+        "comms": [
+            {
+                "id": log.id,
+                "recipient_member_id": log.recipient_member_id,
+                "recipient_name": member_names.get(log.recipient_member_id, "Group"),
+                "channel": log.channel,
+                "language": log.language,
+                "message_category": log.message_category,
+                "fact_text": log.fact_text,
+                "action_text": log.action_text,
+                "request_text": log.request_text,
+                "delivery_status": log.delivery_status,
+                "created_at": log.created_at.isoformat(),
+            }
+            for log in logs
+        ]
+    }
