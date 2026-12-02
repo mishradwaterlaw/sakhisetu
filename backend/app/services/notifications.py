@@ -1,6 +1,9 @@
 """Outbound communications queue, channel dispatch, and lifecycle notifications."""
 
 import asyncio
+import hashlib
+import secrets
+import time
 from collections import defaultdict
 from datetime import timedelta
 import os
@@ -46,7 +49,7 @@ async def dispatch_comms_by_id(comms_id: str, db: Session | None = None) -> dict
         rendered = render_prompt_for_channel(prompt, log.channel)
         log.rendered_payload = rendered
 
-        if not member:
+        if not member or not member.is_active or member.shg_id != log.shg_id or not member.shg.is_active:
             log.delivery_status = "SKIPPED_NO_RECIPIENT"
             if owns_db:
                 session.commit()
@@ -69,7 +72,12 @@ async def dispatch_comms_by_id(comms_id: str, db: Session | None = None) -> dict
                 )
         elif log.channel == "basic_phone_voice":
             base_url = getattr(settings, "public_base_url", "http://localhost:8000").rstrip("/")
-            exoml_url = f"{base_url}/api/webhooks/exotel/comms/{log.id}"
+            ticket = secrets.token_urlsafe(32)
+            log.rendered_payload = {**rendered, "playback": {
+                "digest": hashlib.sha256(ticket.encode()).hexdigest(), "expires": int(time.time()) + 3600}}
+            # The provider can request playback before its outbound-call API returns.
+            session.commit()
+            exoml_url = f"{base_url}/api/webhooks/exotel/comms/{log.id}?ticket={ticket}"
             res = await trigger_exotel_outbound_call(member.phone_enc, exoml_url)
             log.delivery_status = res.get("status", "FAILED_RETRYABLE")
             if log.delivery_status == "CALL_INITIATED" and log.shg_id:

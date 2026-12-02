@@ -7,7 +7,7 @@ from app.models.people import SHG
 def test_unknown_sender_quarantined_and_onboarded(client, db_session):
     shg = db_session.query(SHG).first()
     resp = client.post(
-        "/api/webhooks/whatsapp",
+        "/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"},
         json={
             "shg_id": shg.id,
             "sender_phone": "+919111222333",
@@ -36,7 +36,7 @@ def test_exotel_unrouted_returns_dtmf_exoml_and_whatsapp_draft_traces_steps(clie
 
     # Ambiguous voice call -> returns ExoML <Gather> DTMF prompt
     ex_resp = client.post(
-        "/api/webhooks/exotel",
+        "/api/webhooks/exotel", headers={"Authorization": "Bearer test-voice"},
         json={"shg_id": shg.id, "From": "+919800000002", "transcript": "hello"},
     )
     assert ex_resp.status_code == 200
@@ -45,7 +45,7 @@ def test_exotel_unrouted_returns_dtmf_exoml_and_whatsapp_draft_traces_steps(clie
 
     # A distinct quantity avoids duplicating the seeded 30-piece order.
     wa_resp = client.post(
-        "/api/webhooks/whatsapp",
+        "/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"},
         json={
             "shg_id": shg.id,
             "sender_phone": "+919900000099",

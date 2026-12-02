@@ -29,7 +29,19 @@ docker compose up --build -d --wait
 | Leader dashboard | [http://localhost:5173](http://localhost:5173/) |
 | Buyer portal | [http://localhost:5174](http://localhost:5174/) |
 
-The first launch seeds Kaveri Mahila Sangha, five members, and a sample draft order. Use `docker compose ps` to check service health. Use `docker compose down` to stop the local stack and keep its database for next time.
+Open the leader dashboard and choose **Create a group**. The account’s username or email and password both work for future sign-ins. Use **Members → Add member** to enroll each member’s phone number and preferred channel. Members receive WhatsApp messages or calls.
+
+Existing installations keep their group history. To provision a leader from an existing member record, or reset that leader’s password and revoke their sessions, run the following command. It prompts for the password.
+
+```sh
+docker compose exec backend python -m app.provision_leader MEMBER_ID USERNAME EMAIL
+```
+
+For the sample Kaveri group and buyer portal, explicitly set `DEMO_ENABLED=true` before starting a demo installation. The buyer portal exposes sample group orders to visitors. Use a separate installation for real groups.
+
+For HTTPS deployments, set `WEB_ORIGIN` to the public leader origin and `PUBLIC_BASE_URL` to the HTTPS callback base. Configure `WHATSAPP_GATEWAY_KEYS` and `VOICE_GATEWAY_KEYS` as JSON objects mapping separate, randomly generated bearer credentials to receiving group IDs. The trusted gateway must authenticate the provider, preserve the verified sender number and forward the normalized JSON callback with `Authorization: Bearer <credential>`. A group-bound credential supports unknown senders in that group’s quarantine. A credential mapped to `*` routes registered members across groups. Keep these credentials on the gateway and backend. Outbound voice playback uses an expiring ticket scoped to the individual message.
+
+Use `docker compose ps` to check service health. Use `docker compose down` to stop the local stack and keep its database for next time.
 
 ### Share a live demo
 
@@ -41,7 +53,7 @@ docker compose logs --tail=50 tunnel-leader
 docker compose logs --tail=50 tunnel-buyer
 ```
 
-Share the `https://…trycloudflare.com` URL from each service’s log and label it **Leader dashboard** or **Buyer portal**. Keep Docker running while friends try the apps. To end public sharing while continuing locally, run `docker compose --profile tunnel stop tunnel-leader tunnel-buyer`.
+Set `WEB_ORIGIN` to the leader tunnel’s public origin and recreate the backend before signing in. Share the `https://…trycloudflare.com` URL from each service’s log and label it **Leader dashboard** or **Buyer portal**. Keep Docker running while friends try the apps. To end public sharing while continuing locally, run `docker compose --profile tunnel stop tunnel-leader tunnel-buyer`.
 
 ---
 

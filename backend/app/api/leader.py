@@ -1,14 +1,17 @@
 """Leader operations API: quarantine onboarding, order review, CP-SAT planner, QC, recovery, payout, usage (§4-§11)."""
 
 from datetime import datetime, timezone
-import re
 from typing import Literal
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import ActorContext, get_optional_actor, require_group_leader
+from app.api import access
+from app.api.auth import current_leader
+from app.api.access import group_access as require_group_leader
+from app.models.auth import GroupBuyer
 from app.models.communications import Conversation, ConversationMessage, ConversationParticipant
 from app.services.conversations import insert_for, project_inbound
 from app.database import get_db
@@ -18,7 +21,7 @@ from app.models.money import PayoutBatch
 from app.models.people import Member, Party, SHG
 from app.models.planning import Blocker, RecoveryOption, Task, TaskAssignment
 from app.models.quality import QCCheck, QualityRubric, ReviewRotation
-from app.security import blind_index
+from app.security import blind_index, canonical_member_phone
 from app.services.consent import ConsentRequiredError, export_bank_payout_csv, grant_consent
 from app.services.payout import (
     approve_payout_by_committee,
@@ -28,17 +31,17 @@ from app.services.payout import (
 from app.services.planner import MemberCapacity, TaskSpec, solve_allocation
 from app.services.pricing import compute_order_pricing
 from app.services.quality import agree_or_flag_rubric, record_human_qc_decision
-from app.services.rotation import create_review_rotation, opt_out_and_reshuffle
+from app.services.rotation import RotationError, create_review_rotation, opt_out_and_reshuffle
 from app.services.state_machine import StateTransitionError, record_approval_and_transition
 from app.services.usage import get_shg_monthly_cost_summary
 
-router = APIRouter(prefix="/api/leader", tags=["leader"])
+router = APIRouter(prefix="/api/leader", tags=["leader"], dependencies=[Depends(current_leader)])
 
 
 class OnboardMemberFromQuarantineIn(BaseModel):
-    leader_id: str
     name: str
     phone: str
+    _phone = field_validator("phone")(canonical_member_phone)
     preferred_language: str = "kn"
     default_channel: str = "basic_phone_voice"
     skills: list[str] = ["stitching"]
@@ -47,27 +50,24 @@ class OnboardMemberFromQuarantineIn(BaseModel):
 
 
 class OnboardBuyerFromQuarantineIn(BaseModel):
-    leader_id: str
     name: str
     phone: str
+    _phone = field_validator("phone")(canonical_member_phone)
     preferred_language: str = "en"
 
 
 class ConfirmOrderIn(BaseModel):
-    leader_id: str
     agreed_price_per_unit_inr: float | None = None
     quantity: int | None = None
     reason: str | None = None
 
 
 class ApprovePricingIn(BaseModel):
-    leader_id: str
     agreed_price_per_unit_inr: float
     reason: str | None = None
 
 
 class ApproveAllocationIn(BaseModel):
-    leader_id: str
     overrides: list[dict] = []  # [{"assignment_id": ..., "new_member_id": ..., "assigned_units": ..., "reason": ...}]
     new_assignments: list[dict] = []  # [{"task_id": ..., "member_id": ..., "assigned_units": ..., "reason": ...}]
 
@@ -82,7 +82,6 @@ class RubricIn(BaseModel):
 
 class QCRecordIn(BaseModel):
     assignment_id: str
-    reviewer_member_id: str
     units_checked: int
     outcome: str  # PASS | FLAG | ESCALATE
     flag_reason: str | None = None
@@ -97,13 +96,11 @@ class BlockerIn(BaseModel):
 
 
 class ApproveRecoveryIn(BaseModel):
-    leader_id: str
     recovery_option_id: str
     reason: str | None = None
 
 
 class CommitteeApproveIn(BaseModel):
-    reviewer_member_id: str
     decision: str = "APPROVED"
     contest_window_hours: int = 24
     reason: str | None = None
@@ -114,7 +111,6 @@ class OptOutIn(BaseModel):
 
 
 class GrantConsentIn(BaseModel):
-    granted_by_member_id: str
     recipient_type: str = "BANK"
     recipient_id: str | None = None
     purpose: str = "Bank payout disbursement file export"
@@ -122,7 +118,7 @@ class GrantConsentIn(BaseModel):
     member_ids: list[str] | None = None
 
 
-@router.get("/shgs/{shg_id}/dashboard")
+@router.get("/shgs/{shg_id}/dashboard", dependencies=[Depends(access.group_access)])
 def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
     shg = db.get(SHG, shg_id)
     if not shg:
@@ -148,7 +144,7 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
     from app.models.catalogue import Material, Product
     from app.models.pricing import QuoteCheck
 
-    buyers = db.scalars(select(Party).where(Party.party_type == "buyer")).all()
+    buyers = db.scalars(select(Party).join(GroupBuyer).where(GroupBuyer.shg_id == shg_id, Party.party_type == "buyer")).all()
     materials = db.scalars(select(Material)).all()
     products = db.scalars(select(Product).where(Product.is_active.is_(True))).all()
     product_names = dict(db.execute(select(Product.id, Product.name)).all())
@@ -284,15 +280,6 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
     }
 
 
-def canonical_member_phone(value: str) -> str:
-    phone = re.sub(r"[\s().-]", "", value)
-    if re.fullmatch(r"[0-9]{10}", phone):
-        phone = "+91" + phone
-    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
-        raise ValueError("Enter a 10-digit Indian number or include the country code")
-    return phone
-
-
 class RegisterMemberIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     phone: str
@@ -318,7 +305,7 @@ class RegisterMemberIn(BaseModel):
         return list(dict.fromkeys(value.strip().lower().replace(" ", "_") for value in values if value.strip()))
 
 
-@router.post("/shgs/{shg_id}/members", status_code=201)
+@router.post("/shgs/{shg_id}/members", status_code=201, dependencies=[Depends(access.group_access)])
 def register_member(
     body: RegisterMemberIn, leader: Member = Depends(require_group_leader), db: Session = Depends(get_db),
 ):
@@ -341,7 +328,7 @@ def register_member(
     return {"member_id": member_id}
 
 
-@router.get("/shgs/{shg_id}/members/{member_id}")
+@router.get("/shgs/{shg_id}/members/{member_id}", dependencies=[Depends(access.group_access), Depends(access.member_access)])
 def get_member_work_profile(
     member_id: str, leader: Member = Depends(require_group_leader), db: Session = Depends(get_db),
 ):
@@ -374,7 +361,7 @@ def get_member_work_profile(
             "conversations_by_channel": by_channel}
 
 
-@router.get("/shgs/{shg_id}/communications")
+@router.get("/shgs/{shg_id}/communications", dependencies=[Depends(access.group_access)])
 def get_communications(
     shg_id: str,
     leader: Member = Depends(require_group_leader),
@@ -406,15 +393,13 @@ def get_communications(
     }
 
 
-@router.post("/quarantine/{message_id}/onboard-member")
+@router.post("/quarantine/{message_id}/onboard-member", dependencies=[Depends(access.message_access)])
 def onboard_member_from_quarantine(
     message_id: str, body: OnboardMemberFromQuarantineIn, db: Session = Depends(get_db),
-    actor: ActorContext | None = Depends(get_optional_actor), x_leader_id: str | None = Header(default=None),
 ):
     msg = db.scalar(select(InboundMessage).where(InboundMessage.id == message_id).with_for_update())
     if not msg or not msg.is_quarantined:
         raise HTTPException(status_code=404, detail="Quarantined message not found")
-    require_group_leader(msg.shg_id, actor, x_leader_id or body.leader_id, db)
 
     member = Member(
         shg_id=msg.shg_id,
@@ -428,8 +413,14 @@ def onboard_member_from_quarantine(
         tools=body.tools,
         available_minutes_per_day=body.available_minutes_per_day,
     )
+    if body.phone.startswith("+91") and db.scalar(select(Member.id).where(Member.phone_hash == blind_index(body.phone[3:]))):
+        raise HTTPException(409, "Phone number already registered")
     db.add(member)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Phone number already registered") from None
 
     msg.sender_member_id = member.id
     msg.is_quarantined = False
@@ -439,15 +430,13 @@ def onboard_member_from_quarantine(
     return {"member_id": member.id, "message_id": msg.id, "status": "ONBOARDED_AND_UNQUARANTINED"}
 
 
-@router.post("/quarantine/{message_id}/onboard-buyer")
+@router.post("/quarantine/{message_id}/onboard-buyer", dependencies=[Depends(access.message_access)])
 def onboard_buyer_from_quarantine(
     message_id: str, body: OnboardBuyerFromQuarantineIn, db: Session = Depends(get_db),
-    actor: ActorContext | None = Depends(get_optional_actor), x_leader_id: str | None = Header(default=None),
 ):
     msg = db.scalar(select(InboundMessage).where(InboundMessage.id == message_id).with_for_update())
     if not msg or not msg.is_quarantined:
         raise HTTPException(status_code=404, detail="Quarantined message not found")
-    require_group_leader(msg.shg_id, actor, x_leader_id or body.leader_id, db)
 
     buyer = Party(
         party_type="buyer",
@@ -459,6 +448,7 @@ def onboard_buyer_from_quarantine(
     db.add(buyer)
     db.flush()
 
+    db.add(GroupBuyer(shg_id=msg.shg_id, party_id=buyer.id))
     msg.sender_party_id = buyer.id
     msg.is_quarantined = False
     msg.intent = "PENDING"
@@ -505,16 +495,18 @@ def _ensure_order_quality_rotation(
     )
 
 
-@router.get("/orders/{order_id}")
+@router.get("/orders/{order_id}", dependencies=[Depends(access.order_access)])
 def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    source_msg = db.get(InboundMessage, order.source_message_id) if order.source_message_id else None
+    source_msg = db.scalar(select(InboundMessage).where(
+        InboundMessage.id == order.source_message_id, InboundMessage.shg_id == order.shg_id))
     fields = db.scalars(select(ExtractedField).where(ExtractedField.order_id == order_id)).all()
     tasks = db.scalars(select(Task).where(Task.order_id == order_id)).all()
-    assignments = db.scalars(select(TaskAssignment).where(TaskAssignment.order_id == order_id)).all()
+    assignments = db.scalars(select(TaskAssignment).join(Member).where(
+        TaskAssignment.order_id == order_id, Member.shg_id == order.shg_id)).all()
     rubric = db.scalar(select(QualityRubric).where(QualityRubric.order_id == order_id))
     qc_checks = db.scalars(select(QCCheck).where(QCCheck.order_id == order_id)).all()
     quality_rot = db.scalar(
@@ -683,8 +675,8 @@ def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
     }
 
 
-@router.post("/orders/{order_id}/confirm")
-def confirm_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get_db)):
+@router.post("/orders/{order_id}/confirm", dependencies=[Depends(access.order_access)])
+def confirm_order(order_id: str, body: ConfirmOrderIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -704,7 +696,7 @@ def confirm_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
             current_state=order.status,
             target_state="CONFIRMED",
             actor_type="LEADER",
-            actor_id=body.leader_id,
+            actor_id=leader.id,
             reason=body.reason or "Leader confirmed draft order",
         )
         db.commit()
@@ -713,8 +705,8 @@ def confirm_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/orders/{order_id}/decline")
-def decline_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get_db)):
+@router.post("/orders/{order_id}/decline", dependencies=[Depends(access.order_access)])
+def decline_order(order_id: str, body: ConfirmOrderIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -729,7 +721,7 @@ def decline_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
             current_state=order.status,
             target_state="DECLINED",
             actor_type="LEADER",
-            actor_id=body.leader_id,
+            actor_id=leader.id,
             reason=body.reason or "Leader declined order",
         )
         db.commit()
@@ -738,7 +730,7 @@ def decline_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/orders/{order_id}/pricing")
+@router.post("/orders/{order_id}/pricing", dependencies=[Depends(access.order_access)])
 def evaluate_pricing(order_id: str, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
@@ -755,8 +747,8 @@ def evaluate_pricing(order_id: str, db: Session = Depends(get_db)):
     return breakdown.__dict__
 
 
-@router.post("/orders/{order_id}/approve-pricing")
-def approve_pricing(order_id: str, body: ApprovePricingIn, db: Session = Depends(get_db)):
+@router.post("/orders/{order_id}/approve-pricing", dependencies=[Depends(access.order_access)])
+def approve_pricing(order_id: str, body: ApprovePricingIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -771,7 +763,7 @@ def approve_pricing(order_id: str, body: ApprovePricingIn, db: Session = Depends
             current_state=order.status,
             target_state="PRICING_APPROVED",
             actor_type="LEADER",
-            actor_id=body.leader_id,
+            actor_id=leader.id,
             reason=body.reason or f"Agreed price ₹{body.agreed_price_per_unit_inr:.2f}/unit",
         )
         db.commit()
@@ -780,7 +772,7 @@ def approve_pricing(order_id: str, body: ApprovePricingIn, db: Session = Depends
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/orders/{order_id}/plan")
+@router.post("/orders/{order_id}/plan", dependencies=[Depends(access.order_access)])
 def run_cpsat_planner(order_id: str, horizon_days: int = 5, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
@@ -858,13 +850,18 @@ def run_cpsat_planner(order_id: str, horizon_days: int = 5, db: Session = Depend
     }
 
 
-@router.post("/orders/{order_id}/approve-allocation")
-def approve_allocation(order_id: str, body: ApproveAllocationIn, db: Session = Depends(get_db)):
+@router.post("/orders/{order_id}/approve-allocation", dependencies=[Depends(access.order_access)])
+def approve_allocation(order_id: str, body: ApproveAllocationIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
+    access.check_members(db, order.shg_id, [row["new_member_id"] for row in body.overrides if row.get("new_member_id")]
+                         + [row.get("member_id") for row in body.new_assignments])
+    for row in body.new_assignments:
+        access.check_order_child(db, Task, row.get("task_id"), order_id)
     for ov in body.overrides:
+        access.check_order_child(db, TaskAssignment, ov.get("assignment_id"), order_id)
         ta = db.get(TaskAssignment, ov["assignment_id"])
         if ta and ta.order_id == order_id and ta.status != "OVERRIDDEN":
             new_member_id = ov.get("new_member_id") or ta.member_id
@@ -932,7 +929,7 @@ def approve_allocation(order_id: str, body: ApproveAllocationIn, db: Session = D
             current_state=order.status,
             target_state="ALLOCATION_APPROVED",
             actor_type="LEADER",
-            actor_id=body.leader_id,
+            actor_id=leader.id,
             reason=f"Allocation approved ({len(body.overrides)} overrides, {len(body.new_assignments)} additions)",
         )
         assignments = db.scalars(select(TaskAssignment).where(TaskAssignment.order_id == order_id)).all()
@@ -959,8 +956,9 @@ def approve_allocation(order_id: str, body: ApproveAllocationIn, db: Session = D
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/orders/{order_id}/rubric")
+@router.post("/orders/{order_id}/rubric", dependencies=[Depends(access.order_access)])
 def update_rubric(order_id: str, body: RubricIn, db: Session = Depends(get_db)):
+    access.check_media(db, body.reference_media_ids, db.get(Order, order_id))
     rubric = agree_or_flag_rubric(
         db,
         order_id=order_id,
@@ -974,15 +972,18 @@ def update_rubric(order_id: str, body: RubricIn, db: Session = Depends(get_db)):
     return {"rubric_id": rubric.id, "status": rubric.status}
 
 
-@router.post("/orders/{order_id}/qc")
-def record_qc(order_id: str, body: QCRecordIn, db: Session = Depends(get_db)):
+@router.post("/orders/{order_id}/qc", dependencies=[Depends(access.order_access)])
+def record_qc(order_id: str, body: QCRecordIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     try:
+        access.check_order_child(db, TaskAssignment, body.assignment_id, order_id)
+        if body.submitted_media_id:
+            access.check_media(db, [body.submitted_media_id], db.get(Order, order_id))
         qc = record_human_qc_decision(
             db,
             order_id=order_id,
             assignment_id=body.assignment_id,
             submitted_media_id=body.submitted_media_id,
-            reviewer_member_id=body.reviewer_member_id,
+            reviewer_member_id=leader.id,
             units_checked=body.units_checked,
             outcome=body.outcome,
             flag_reason=body.flag_reason,
@@ -1002,12 +1003,14 @@ def record_qc(order_id: str, body: QCRecordIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/orders/{order_id}/blockers")
+@router.post("/orders/{order_id}/blockers", dependencies=[Depends(access.order_access)])
 def report_blocker(order_id: str, body: BlockerIn, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
+    access.check_members(db, order.shg_id, [body.reported_by_member_id])
+    access.check_order_child(db, TaskAssignment, body.assignment_id, order_id)
     blocker = Blocker(
         order_id=order_id,
         assignment_id=body.assignment_id,
@@ -1042,8 +1045,8 @@ def report_blocker(order_id: str, body: BlockerIn, db: Session = Depends(get_db)
     }
 
 
-@router.post("/blockers/{blocker_id}/approve-recovery")
-def approve_recovery(blocker_id: str, body: ApproveRecoveryIn, db: Session = Depends(get_db)):
+@router.post("/blockers/{blocker_id}/approve-recovery", dependencies=[Depends(access.blocker_access)])
+def approve_recovery(blocker_id: str, body: ApproveRecoveryIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     blocker = db.get(Blocker, blocker_id)
     if not blocker:
         raise HTTPException(status_code=404, detail="Blocker not found")
@@ -1062,7 +1065,7 @@ def approve_recovery(blocker_id: str, body: ApproveRecoveryIn, db: Session = Dep
         current_state=blocker.status,
         target_state="RECOVERY_APPROVED",
         actor_type="LEADER",
-        actor_id=body.leader_id,
+        actor_id=leader.id,
         reason=body.reason or f"Selected {opt.option_type}",
     )
 
@@ -1131,7 +1134,7 @@ def approve_recovery(blocker_id: str, body: ApproveRecoveryIn, db: Session = Dep
     }
 
 
-@router.post("/orders/{order_id}/payouts/initiate")
+@router.post("/orders/{order_id}/payouts/initiate", dependencies=[Depends(access.order_access)])
 def initiate_payout(order_id: str, db: Session = Depends(get_db)):
     try:
         batch = initiate_payout_batch(db, order_id=order_id)
@@ -1148,13 +1151,13 @@ def initiate_payout(order_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/payouts/{batch_id}/committee-approve")
-def committee_approve_payout(batch_id: str, body: CommitteeApproveIn, db: Session = Depends(get_db)):
+@router.post("/payouts/{batch_id}/committee-approve", dependencies=[Depends(access.payout_access)])
+def committee_approve_payout(batch_id: str, body: CommitteeApproveIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     try:
         res = approve_payout_by_committee(
             db,
             batch_id=batch_id,
-            reviewer_member_id=body.reviewer_member_id,
+            reviewer_member_id=leader.id,
             decision=body.decision,
             contest_window_hours=body.contest_window_hours,
             reason=body.reason,
@@ -1175,9 +1178,14 @@ def committee_approve_payout(batch_id: str, body: CommitteeApproveIn, db: Sessio
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/rotations/{rotation_id}/opt-out")
-def rotation_opt_out(rotation_id: str, body: OptOutIn, db: Session = Depends(get_db)):
-    rot = opt_out_and_reshuffle(db, rotation_id=rotation_id, member_id=body.member_id)
+@router.post("/rotations/{rotation_id}/opt-out", dependencies=[Depends(access.rotation_access)])
+def rotation_opt_out(rotation_id: str, body: OptOutIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
+    if body.member_id != leader.id:
+        raise HTTPException(403, "Only the selected reviewer may opt out")
+    try:
+        rot = opt_out_and_reshuffle(db, rotation_id=rotation_id, member_id=leader.id)
+    except RotationError as exc:
+        raise HTTPException(400, str(exc)) from exc
     db.commit()
     return {
         "rotation_id": rot.id,
@@ -1187,23 +1195,25 @@ def rotation_opt_out(rotation_id: str, body: OptOutIn, db: Session = Depends(get
     }
 
 
-@router.post("/payouts/{batch_id}/evaluate-window")
+@router.post("/payouts/{batch_id}/evaluate-window", dependencies=[Depends(access.payout_access)])
 def evaluate_payout_window(batch_id: str, db: Session = Depends(get_db)):
     batch = finalize_payout_if_window_elapsed(db, batch_id=batch_id)
     db.commit()
     return {"batch_id": batch.id, "status": batch.status}
 
 
-@router.post("/shgs/{shg_id}/consent")
-def grant_shg_consent(shg_id: str, body: GrantConsentIn, db: Session = Depends(get_db)):
+@router.post("/shgs/{shg_id}/consent", dependencies=[Depends(access.group_access)])
+def grant_shg_consent(shg_id: str, body: GrantConsentIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
+    access.check_members(db, shg_id, body.member_ids)
     ev = grant_consent(
         db,
         shg_id=shg_id,
-        granted_by_member_id=body.granted_by_member_id,
+        granted_by_member_id=leader.id,
         recipient_type=body.recipient_type,
         recipient_id=body.recipient_id,
         purpose=body.purpose,
         scope={
+            "recorded_by_leader_id": leader.id,
             "shg_id": shg_id,
             "group_committee_approved": body.group_committee_approved,
         },
@@ -1213,7 +1223,7 @@ def grant_shg_consent(shg_id: str, body: GrantConsentIn, db: Session = Depends(g
     return {"consent_event_id": ev.id}
 
 
-@router.get("/payouts/{batch_id}/export-bank-csv")
+@router.get("/payouts/{batch_id}/export-bank-csv", dependencies=[Depends(access.payout_access), Depends(access.consent_access)])
 def export_bank_csv(batch_id: str, consent_event_id: str | None = None, db: Session = Depends(get_db)):
     try:
         csv_text = export_bank_payout_csv(db, batch_id=batch_id, consent_event_id=consent_event_id)
@@ -1223,10 +1233,12 @@ def export_bank_csv(batch_id: str, consent_event_id: str | None = None, db: Sess
 
 
 @router.get("/traces/{trace_id}")
-def get_agent_trace(trace_id: str, db: Session = Depends(get_db)):
+def get_agent_trace(trace_id: str, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     events = db.scalars(
-        select(AgentEvent).where(AgentEvent.trace_id == trace_id).order_by(AgentEvent.created_at.asc())
+        select(AgentEvent).where(AgentEvent.trace_id == trace_id, AgentEvent.shg_id == leader.shg_id).order_by(AgentEvent.created_at.asc())
     ).all()
+    if not events:
+        raise HTTPException(404, "Trace not found")
     return {
         "trace_id": trace_id,
         "events": [
@@ -1246,7 +1258,6 @@ def get_agent_trace(trace_id: str, db: Session = Depends(get_db)):
 
 class ManualOrderIn(BaseModel):
     shg_id: str
-    leader_id: str
     buyer_party_id: str
     product_name: str
     quantity: int
@@ -1256,14 +1267,13 @@ class ManualOrderIn(BaseModel):
 
 
 @router.post("/orders/manual")
-def create_manual_leader_order(body: ManualOrderIn, db: Session = Depends(get_db)):
+def create_manual_leader_order(body: ManualOrderIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     """§21: Direct manual order-entry by leader. Converges into the exact same InboundMessage -> DRAFT pipeline."""
     from app.adapters.channels.base import NormalizedInbound
     from app.adapters.lyzr.orchestrator import run_intake_pipeline
 
-    leader = db.get(Member, body.leader_id)
-    if not leader:
-        raise HTTPException(status_code=404, detail="Leader not found")
+    if body.shg_id != leader.shg_id or not db.get(GroupBuyer, (leader.shg_id, body.buyer_party_id)):
+        raise HTTPException(404, "Group buyer not found")
 
     synthetic_text = (
         f"New order: {body.quantity} {body.product_name} at Rs {body.offered_price_per_unit_inr} "
@@ -1290,7 +1300,7 @@ def create_manual_leader_order(body: ManualOrderIn, db: Session = Depends(get_db
     }
 
 
-@router.post("/orders/{order_id}/counter-offer-draft")
+@router.post("/orders/{order_id}/counter-offer-draft", dependencies=[Depends(access.order_access)])
 def get_buyer_counter_offer_draft(order_id: str, force_draft: bool = False, db: Session = Depends(get_db)):
     """§15: Margin-aware analysis & counter-offer draft (never auto-send)."""
     from app.models.catalogue import Product
@@ -1335,13 +1345,12 @@ def get_buyer_counter_offer_draft(order_id: str, force_draft: bool = False, db: 
 
 
 class SendCounterOfferIn(BaseModel):
-    leader_id: str
     message: str
     counter_price_per_unit_inr: float | None = None
 
 
-@router.post("/orders/{order_id}/send-counter-offer")
-def send_counter_offer(order_id: str, body: SendCounterOfferIn, db: Session = Depends(get_db)):
+@router.post("/orders/{order_id}/send-counter-offer", dependencies=[Depends(access.order_access)])
+def send_counter_offer(order_id: str, body: SendCounterOfferIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     """Explicit leader gate to send a counter-offer and enter COUNTER_OFFER_SENT for negotiation."""
     from app.models.governance import CommsLog
 
@@ -1358,7 +1367,7 @@ def send_counter_offer(order_id: str, body: SendCounterOfferIn, db: Session = De
             current_state=order.status,
             target_state="COUNTER_OFFER_SENT",
             actor_type="LEADER",
-            actor_id=body.leader_id,
+            actor_id=leader.id,
             reason=body.message[:200],
             evidence={
                 "counter_price_per_unit_inr": body.counter_price_per_unit_inr,
@@ -1389,7 +1398,7 @@ class BuyerRevisedOfferIn(BaseModel):
     note: str | None = None
 
 
-@router.post("/orders/{order_id}/buyer-revised-offer")
+@router.post("/orders/{order_id}/buyer-revised-offer", dependencies=[Depends(access.order_access)])
 def record_buyer_revised_offer(order_id: str, body: BuyerRevisedOfferIn, db: Session = Depends(get_db)):
     """Receive a buyer's revised offer and loop the order back to CONFIRMED for leader price re-review."""
     from app.services.state_machine import get_transition_spec
@@ -1442,29 +1451,34 @@ class SupplierQuoteIn(BaseModel):
 
 
 @router.post("/supplier-quotes")
-def add_supplier_quote(body: SupplierQuoteIn, db: Session = Depends(get_db)):
+def add_supplier_quote(body: SupplierQuoteIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     from app.models.pricing import SupplierQuote
 
-    q = SupplierQuote(**body.model_dump())
+    supplier = db.get(Party, body.supplier_party_id)
+    if not supplier or supplier.party_type != "supplier":
+        raise HTTPException(404, "Supplier not found")
+    if body.shg_id not in (None, leader.shg_id) or body.federation_id not in (None, leader.shg.federation_id):
+        raise HTTPException(403, "Group access required")
+    q = SupplierQuote(**body.model_dump(exclude={"shg_id"}), shg_id=leader.shg_id)
     db.add(q)
     db.commit()
     return {"supplier_quote_id": q.id}
 
 
 @router.get("/supplier-quotes/compare")
-def compare_quotes(material_id: str, required_quantity: float, federation_id: str | None = None, db: Session = Depends(get_db)):
+def compare_quotes(material_id: str, required_quantity: float, federation_id: str | None = None, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     from app.services.pricing import compare_supplier_quotes
 
     return {
         "material_id": material_id,
         "required_quantity": required_quantity,
         "quotes": compare_supplier_quotes(
-            db, material_id=material_id, required_quantity=required_quantity, federation_id=federation_id
+            db, material_id=material_id, required_quantity=required_quantity, federation_id=federation_id, shg_id=leader.shg_id
         ),
     }
 
 
-@router.get("/shgs/{shg_id}/bank-summary")
+@router.get("/shgs/{shg_id}/bank-summary", dependencies=[Depends(access.group_access)])
 def preview_bank_summary(shg_id: str, months: int = 6, db: Session = Depends(get_db)):
     """§16: Preview group-level bank creditworthiness summary (no external share)."""
     from app.services.consent import generate_bank_creditworthiness_summary
@@ -1472,7 +1486,7 @@ def preview_bank_summary(shg_id: str, months: int = 6, db: Session = Depends(get
     return generate_bank_creditworthiness_summary(db, shg_id=shg_id, months=months)
 
 
-@router.post("/shgs/{shg_id}/bank-summary/share")
+@router.post("/shgs/{shg_id}/bank-summary/share", dependencies=[Depends(access.group_access), Depends(access.consent_access)])
 def share_bank_summary(shg_id: str, consent_event_id: str | None = None, months: int = 6, db: Session = Depends(get_db)):
     """§16: Share bank-ready summary externally (requires group-approved ConsentEvent)."""
     from app.services.consent import share_bank_summary_with_group_consent
@@ -1490,7 +1504,7 @@ class PooledBuyIn(BaseModel):
     shg_quantities: dict[str, float]
 
 
-@router.post("/federations/{federation_id}/pooled-buy")
+@router.post("/federations/{federation_id}/pooled-buy", dependencies=[Depends(access.federation_authority)])
 def federation_pooled_buy(federation_id: str, body: PooledBuyIn, db: Session = Depends(get_db)):
     """§17a: Federation pooled material buying across SHGs (separate group ledgers preserved)."""
     from app.services.federation import create_pooled_material_buy
@@ -1502,7 +1516,7 @@ def federation_pooled_buy(federation_id: str, body: PooledBuyIn, db: Session = D
     return res
 
 
-@router.post("/contests/{contest_id}/escalate-federation")
+@router.post("/contests/{contest_id}/escalate-federation", dependencies=[Depends(access.contest_access)])
 def escalate_contest(contest_id: str, db: Session = Depends(get_db)):
     from app.services.federation import escalate_contest_to_federation
 
@@ -1517,7 +1531,7 @@ class ResolveFederationContestIn(BaseModel):
     resolution_notes: str
 
 
-@router.post("/contests/{contest_id}/resolve-federation")
+@router.post("/contests/{contest_id}/resolve-federation", dependencies=[Depends(access.contest_access), Depends(access.federation_authority)])
 def resolve_contest_federation(contest_id: str, body: ResolveFederationContestIn, db: Session = Depends(get_db)):
     from app.services.federation import resolve_federation_contest
 
@@ -1536,7 +1550,7 @@ class WorkloadPreferenceIn(BaseModel):
     workload_preference: str  # standard | more | less
 
 
-@router.put("/members/{member_id}/workload-preference")
+@router.put("/members/{member_id}/workload-preference", dependencies=[Depends(access.member_access)])
 def set_member_workload_preference(member_id: str, body: WorkloadPreferenceIn, db: Session = Depends(get_db)):
     if body.workload_preference not in ("standard", "more", "less"):
         raise HTTPException(status_code=400, detail="workload_preference must be standard, more, or less")
@@ -1549,7 +1563,6 @@ def set_member_workload_preference(member_id: str, body: WorkloadPreferenceIn, d
 
 
 class GroupBroadcastIn(BaseModel):
-    leader_id: str
     fact_text: str
     action_text: str = "Group notice from your SHG leader."
     request_text: str = "Reply or call our helpline if you have questions."
@@ -1557,18 +1570,16 @@ class GroupBroadcastIn(BaseModel):
     defer_seconds: int = 0
 
 
-@router.post("/shgs/{shg_id}/broadcast")
-def send_group_broadcast(shg_id: str, body: GroupBroadcastIn, db: Session = Depends(get_db)):
+@router.post("/shgs/{shg_id}/broadcast", dependencies=[Depends(access.group_access)])
+def send_group_broadcast(shg_id: str, body: GroupBroadcastIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     """Queue and dispatch (or schedule) a multi-channel broadcast to SHG members."""
     from app.services.notifications import enqueue_comms_dispatch, queue_group_broadcast
 
     shg = db.get(SHG, shg_id)
     if not shg:
         raise HTTPException(status_code=404, detail="SHG not found")
-    leader = db.get(Member, body.leader_id)
-    if not leader or leader.shg_id != shg_id or leader.role != "leader":
-        raise HTTPException(status_code=403, detail="Only group leader can send group broadcasts")
 
+    access.check_members(db, shg_id, body.member_ids)
     comms_ids = queue_group_broadcast(
         db,
         shg_id=shg_id,
@@ -1590,7 +1601,7 @@ def send_group_broadcast(shg_id: str, body: GroupBroadcastIn, db: Session = Depe
     }
 
 
-@router.get("/shgs/{shg_id}/comms")
+@router.get("/shgs/{shg_id}/comms", dependencies=[Depends(access.group_access)])
 def list_shg_comms(shg_id: str, limit: int = 50, db: Session = Depends(get_db)):
     """List outbound CommsLog records (queued, scheduled, and dispatched) for the SHG."""
     from app.models.governance import CommsLog

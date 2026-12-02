@@ -1,5 +1,11 @@
 """Unified multi-channel webhook endpoints: WhatsApp (Gupshup/Karix), Exotel Voice/DTMF, JanAI Café."""
 
+import hashlib
+import secrets
+import time
+from app.api.auth import current_leader
+from app.api.channel_access import receiving_group, registered_phone, voice_scope, whatsapp_scope
+from app.models.people import Member
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -15,7 +21,7 @@ router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
 
 
 class WhatsAppWebhookIn(BaseModel):
-    shg_id: str
+    shg_id: str | None = None
     sender_phone: str | None = None
     text: str | None = None
     audio_base64: str | None = None
@@ -25,7 +31,7 @@ class WhatsAppWebhookIn(BaseModel):
 
 
 class ExotelWebhookIn(BaseModel):
-    shg_id: str
+    shg_id: str | None = None
     From: str | None = None
     CallSid: str | None = None
     transcript: str | None = None
@@ -33,19 +39,20 @@ class ExotelWebhookIn(BaseModel):
 
 
 class JanAICafeIn(BaseModel):
-    shg_id: str
+    shg_id: str | None = None
     member_phone: str
     notes_text: str
-    operator_id: str = "cafe_op_1"
     member_consented: bool = False
     intent_override: str | None = None
     submission_id: str | None = None
 
 
 @router.post("/whatsapp")
-def whatsapp_inbound(body: WhatsAppWebhookIn, db: Session = Depends(get_db)):
+def whatsapp_inbound(body: WhatsAppWebhookIn, scope: str = Depends(whatsapp_scope), db: Session = Depends(get_db)):
     inbound = parse_whatsapp_webhook(body.model_dump())
-    outcome = run_intake_pipeline(db, shg_id=body.shg_id, inbound=inbound)
+    member, inbound.sender_phone = registered_phone(db, inbound.sender_phone)
+    shg_id = receiving_group(db, scope, body.shg_id, member)
+    outcome = run_intake_pipeline(db, shg_id=shg_id, inbound=inbound)
     db.commit()
     return {
         "trace_id": outcome.trace_id,
@@ -58,9 +65,11 @@ def whatsapp_inbound(body: WhatsAppWebhookIn, db: Session = Depends(get_db)):
 
 
 @router.post("/exotel")
-def exotel_inbound(body: ExotelWebhookIn, db: Session = Depends(get_db)):
+def exotel_inbound(body: ExotelWebhookIn, scope: str = Depends(voice_scope), db: Session = Depends(get_db)):
     inbound = parse_exotel_webhook(body.model_dump())
-    outcome = run_intake_pipeline(db, shg_id=body.shg_id, inbound=inbound)
+    member, inbound.sender_phone = registered_phone(db, inbound.sender_phone)
+    shg_id = receiving_group(db, scope, body.shg_id, member)
+    outcome = run_intake_pipeline(db, shg_id=shg_id, inbound=inbound)
     db.commit()
 
     if outcome.status == "UNROUTED":
@@ -87,13 +96,17 @@ def exotel_inbound(body: ExotelWebhookIn, db: Session = Depends(get_db)):
 
 
 @router.post("/janai-cafe")
-def janai_cafe_inbound(body: JanAICafeIn, db: Session = Depends(get_db)):
+def janai_cafe_inbound(body: JanAICafeIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     try:
-        inbound = parse_janai_cafe_submission(body.model_dump())
+        inbound = parse_janai_cafe_submission({**body.model_dump(), "operator_id": leader.id})
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    outcome = run_intake_pipeline(db, shg_id=body.shg_id, inbound=inbound)
+    member, inbound.sender_phone = registered_phone(db, inbound.sender_phone)
+    if not member:
+        raise HTTPException(404, "Member not found")
+    receiving_group(db, leader.shg_id, body.shg_id, member)
+    outcome = run_intake_pipeline(db, shg_id=leader.shg_id, inbound=inbound)
     db.commit()
     return {
         "trace_id": outcome.trace_id,
@@ -106,12 +119,17 @@ def janai_cafe_inbound(body: JanAICafeIn, db: Session = Depends(get_db)):
 
 
 @router.api_route("/exotel/comms/{comms_id}", methods=["GET", "POST"])
-def exotel_comms_exoml(comms_id: str, db: Session = Depends(get_db)):
+def exotel_comms_exoml(comms_id: str, ticket: str = "", db: Session = Depends(get_db)):
     """Serve ExoML spoken script for an outbound voice notification queued via CommsLog."""
     from app.models.governance import CommsLog
 
     log = db.get(CommsLog, comms_id)
-    if not log:
+    proof = (log.rendered_payload or {}).get("playback", {}) if log else {}
+    if not proof or proof.get("expires", 0) <= time.time() or not secrets.compare_digest(
+            proof["digest"], hashlib.sha256(ticket.encode()).hexdigest()):
+        raise HTTPException(401, "Valid playback ticket required")
+    member = db.get(Member, log.recipient_member_id) if log.recipient_member_id else None
+    if not member or not member.is_active or not member.shg.is_active or member.shg_id != log.shg_id:
         raise HTTPException(status_code=404, detail="CommsLog not found")
     prompt = OutboundChoicePrompt(
         fact=log.fact_text,
@@ -130,7 +148,7 @@ class ExotelSelfServiceIn(BaseModel):
 
 
 @router.post("/exotel/self-service")
-def exotel_member_self_service(body: ExotelSelfServiceIn, db: Session = Depends(get_db)):
+def exotel_member_self_service(body: ExotelSelfServiceIn, scope: str = Depends(voice_scope), db: Session = Depends(get_db)):
     """Automated member self-service IVR: Press 1=job allocation, 2=earnings, 3=replay last message, 4=report."""
     from sqlalchemy import select
 
@@ -139,7 +157,6 @@ def exotel_member_self_service(body: ExotelSelfServiceIn, db: Session = Depends(
     from app.models.money import LedgerAccount, PayoutBatch
     from app.models.people import Member
     from app.models.planning import Task, TaskAssignment
-    from app.security import blind_index
 
     phone = body.From or body.sender_phone
     if not phone:
@@ -151,11 +168,9 @@ def exotel_member_self_service(body: ExotelSelfServiceIn, db: Session = Depends(
         )
         return Response(content=build_exoml_response(prompt), media_type="application/xml")
 
-    p_hash = blind_index(phone)
-    stmt = select(Member).where(Member.phone_hash == p_hash, Member.is_active.is_(True))
-    if body.shg_id:
-        stmt = stmt.where(Member.shg_id == body.shg_id)
-    member = db.scalar(stmt)
+    member, _ = registered_phone(db, phone)
+    if member or scope != "*":
+        receiving_group(db, scope, body.shg_id, member)
     if not member:
         prompt = OutboundChoicePrompt(
             fact="Your number is not registered with a SakhiSetu group.",

@@ -113,7 +113,7 @@ def export_bank_payout_csv(
     writer.writerow(["member_name", "bank_account", "ifsc", "amount_inr", "payout_batch_id"])
     for item in batch.breakdown_snapshot or []:
         m = db.get(Member, item["member_id"])
-        if not m:
+        if not m or m.shg_id != batch.shg_id:
             continue
         writer.writerow(
             [

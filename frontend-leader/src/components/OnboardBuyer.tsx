@@ -7,11 +7,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 
 export function OnboardBuyer({
   messageId,
-  leaderId,
   onComplete,
 }: {
   messageId: string;
-  leaderId: string;
   onComplete: () => void;
 }) {
   const { t } = useI18n();
@@ -27,8 +25,8 @@ export function OnboardBuyer({
     try {
       await apiFetch(`/api/leader/quarantine/${messageId}/onboard-buyer`, {
         method: "POST",
-        headers: { "X-Leader-Id": leaderId },
-        body: JSON.stringify({ leader_id: leaderId, name: name.trim(), phone: phone.trim() }),
+
+        body: JSON.stringify({ name: name.trim(), phone: phone.trim() }),
       });
       setOpen(false);
       onComplete();

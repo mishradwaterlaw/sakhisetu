@@ -172,7 +172,11 @@ def test_federation_pooled_buy_and_dispute_escalation(client, db_session):
     pooled = client.post(
         f"/api/leader/federations/{fed.id}/pooled-buy",
         json={"material_id": mat.id, "shg_quantities": {shg1.id: 60.0, shg2.id: 50.0}},
-    ).json()
+    )
+    assert pooled.status_code == 403
+    from app.services.federation import create_pooled_material_buy
+    pooled = create_pooled_material_buy(db_session, federation_id=fed.id, material_id=mat.id,
+                                        shg_quantities={shg1.id: 60.0, shg2.id: 50.0})
     assert pooled["total_pooled_quantity"] == 110.0
     assert len(pooled["per_shg_allocations"]) == 2
     assert pooled["per_shg_allocations"][0]["attributed_cost_inr"] == 3000.0
@@ -192,20 +196,25 @@ def test_federation_pooled_buy_and_dispute_escalation(client, db_session):
         f"/api/leader/contests/{c.id}/resolve-federation",
         json={"federation_reviewer_id": "fed-officer-1", "upheld": True, "resolution_notes": "Stitching meets rubric"},
     )
-    assert res.status_code == 200
-    assert res.json()["status"] == "RESOLVED_UPHELD"
+    assert res.status_code == 403
+    from app.services.federation import resolve_federation_contest
+    resolved = resolve_federation_contest(db_session, contest_id=c.id, federation_reviewer_id="fed-officer-1",
+                                          upheld=True, resolution_notes="Stitching meets rubric")
+    assert resolved.status == "RESOLVED_UPHELD"
 
 
 def test_member_to_member_privacy_boundary_enforced(client, db_session):
     members = db_session.query(Member).all()
-    m1, m2 = members[0], members[1]
+    m1, m2 = [m for m in members if m.role == "member"][:2]
+    from app.security import create_access_token
+    token = create_access_token(m1.id, "MEMBER", m1.shg_id)
 
     # Member 1 cannot query Member 2's record
-    forbidden = client.get(f"/api/member/{m2.id}/record", headers={"X-Member-Id": m1.id})
+    forbidden = client.get(f"/api/member/{m2.id}/record", headers={"Authorization": "Bearer " + token})
     assert forbidden.status_code == 403
 
     # Member 1 can query her own record
-    allowed = client.get(f"/api/member/{m1.id}/record", headers={"X-Member-Id": m1.id})
+    allowed = client.get(f"/api/member/{m1.id}/record", headers={"Authorization": "Bearer " + token})
     assert allowed.status_code == 200
 
 
@@ -244,7 +253,7 @@ def test_zero_unit_member_with_more_preference_gets_explicit_disqualification_ex
 def test_photo_disambiguation_ambiguous_vs_sample(client, db_session):
     shg = db_session.query(SHG).first()
     res = client.post(
-        "/api/webhooks/whatsapp",
+        "/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"},
         json={
             "shg_id": shg.id,
             "sender_phone": "+919800000002",

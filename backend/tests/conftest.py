@@ -56,7 +56,7 @@ def db_session():
 
 
 @pytest.fixture()
-def client(db_session):
+def anonymous_client(db_session):
     def _override_get_db():
         yield db_session
 
@@ -65,3 +65,32 @@ def client(db_session):
     # instead of attempting to connect to the default PostgreSQL host.
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+@pytest.fixture
+def sign_in_as(db_session):
+    from app.api.auth import hash_password
+    from app.models.auth import LeaderAccount
+
+    def login(client, member):
+        username = "leader-" + member.id
+        db_session.add(LeaderAccount(member_id=member.id, username=username, email=username+"@example.org",
+                                     password_hash=hash_password("test-passphrase")))
+        db_session.commit()
+        assert client.post("/api/auth/login", json={"identifier": username, "password": "test-passphrase"}).is_success
+    return login
+
+
+@pytest.fixture
+def client(db_session, anonymous_client, sign_in_as, monkeypatch):
+    from app.config import get_settings
+    from app.models.people import Member
+    leader = db_session.query(Member).filter_by(role="leader").one()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "demo_enabled", True)
+    monkeypatch.setattr(settings, "sakhi_jwt_secret", "isolated-test-signing-key" * 2)
+    monkeypatch.setattr(settings, "whatsapp_gateway_keys", {"test-wa": leader.shg_id})
+    monkeypatch.setattr(settings, "voice_gateway_keys", {"test-voice": leader.shg_id})
+    authenticated = TestClient(app)
+    sign_in_as(authenticated, leader)
+    yield authenticated
+    authenticated.close()

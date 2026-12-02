@@ -15,7 +15,7 @@ from app.models.quality import QCCheck
 from app.services.payout import raise_payout_contest
 from app.services.quality import contest_qc_flag
 
-router = APIRouter(prefix="/api/member", tags=["member"])
+router = APIRouter(prefix="/api/member", tags=["member"], dependencies=[Depends(require_member_self)])
 
 
 class ContestIn(BaseModel):
@@ -25,7 +25,6 @@ class ContestIn(BaseModel):
 @router.get("/{member_id}/record")
 def get_member_own_record(
     member_id: str,
-    _caller: str = Depends(require_member_self),
     db: Session = Depends(get_db),
 ):
     """Every member can view/hear her own work and pay record directly, in her own language (§1)."""
@@ -108,6 +107,10 @@ def member_contest_payout(
     body: ContestIn,
     db: Session = Depends(get_db),
 ):
+    from app.models.money import PayoutBatch
+    batch = db.get(PayoutBatch, batch_id)
+    if not batch or batch.shg_id != db.get(Member, member_id).shg_id:
+        raise HTTPException(404, "Batch not found")
     try:
         contest = raise_payout_contest(db, batch_id=batch_id, member_id=member_id, reason=body.reason)
         db.commit()
@@ -123,6 +126,9 @@ def member_contest_qc(
     body: ContestIn,
     db: Session = Depends(get_db),
 ):
+    check = db.get(QCCheck, qc_check_id)
+    if not check or check.member_id != member_id:
+        raise HTTPException(404, "Quality check not found")
     try:
         contest = contest_qc_flag(db, qc_check_id=qc_check_id, member_id=member_id, reason=body.reason)
         db.commit()

@@ -75,7 +75,7 @@ export function ManualOrderForm({
         method: "POST",
         body: JSON.stringify({
           shg_id: shgId,
-          leader_id: leaderId,
+
           buyer_party_id: buyerId || buyers[0]?.id,
           product_name: productName,
           quantity: Number(qty),
@@ -242,17 +242,6 @@ export function SideBySideQCQueue({
   const [err, setErr] = useState<string | null>(null);
   const eligible = assignments.filter((a) => a.assigned_units > 0 && a.status !== "OVERRIDDEN");
   const rotationIds = qualityRotation?.selected_member_ids || [];
-  const eligibleReviewers =
-    rotationIds.length > 0
-      ? members.filter((m) => rotationIds.includes(m.id))
-      : members.filter((m) => !assignments.some((a) => a.member_id === m.id));
-  const [selectedReviewerId, setSelectedReviewerId] = useState(
-    eligibleReviewers[0]?.id || rotationIds[0] || leaderId,
-  );
-  const activeReviewerId =
-    eligibleReviewers.some((m) => m.id === selectedReviewerId)
-      ? selectedReviewerId
-      : eligibleReviewers[0]?.id || rotationIds[0] || leaderId;
   const leaderOnRotation = rotationIds.length === 0 || rotationIds.includes(leaderId);
 
   async function recordDecision(
@@ -268,7 +257,6 @@ export function SideBySideQCQueue({
         method: "POST",
         body: JSON.stringify({
           assignment_id: assignmentId,
-          reviewer_member_id: activeReviewerId,
           units_checked: Math.max(1, units),
           outcome,
           flag_reason: outcome === "PASS" ? null : reason?.trim() || "Quality issue flagged",
@@ -307,23 +295,6 @@ export function SideBySideQCQueue({
         </div>
       )}
 
-      {eligibleReviewers.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 type-scale-xs">
-          <span className="font-bold">{t("rotatingQcReviewer")}</span>
-          <select
-            aria-label={t("rotatingQcReviewer")}
-            value={activeReviewerId}
-            onChange={(e) => setSelectedReviewerId(e.target.value)}
-            className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] px-2 py-1"
-          >
-            {eligibleReviewers.map((m) => (
-              <option key={m.id} value={m.id}>
-                {tData(m.name)}{rotationIds.includes(m.id) ? ` (${t("onRotation")})` : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
 
       {err && (
         <div className="mb-2 rounded border border-[var(--status-danger)] bg-[var(--status-danger-bg)] px-3 py-2 type-scale-xs text-[var(--status-danger)]">
@@ -405,7 +376,7 @@ export function SideBySideQCQueue({
                       </label>
                       <Button
                         variant="success"
-                        disabled={busyId === a.id || passCount < 1 || passCount > remaining}
+                        disabled={!leaderOnRotation || busyId === a.id || passCount < 1 || passCount > remaining}
                         onClick={() => recordDecision(a.id, "PASS", passCount)}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("recordPass")}
@@ -419,7 +390,7 @@ export function SideBySideQCQueue({
 
                   <Button
                     variant="danger"
-                    disabled={busyId === a.id}
+                    disabled={!leaderOnRotation || busyId === a.id}
                     onClick={() =>
                       setFlagForms((prev) => ({
                         ...prev,
@@ -480,7 +451,7 @@ export function SideBySideQCQueue({
                       </Button>
                       <Button
                         variant="danger"
-                        disabled={busyId === a.id || flagState.units < 1}
+                        disabled={!leaderOnRotation || busyId === a.id || flagState.units < 1}
                         onClick={() => {
                           if (!flagState.reason.trim()) {
                             setErr(t("flagReasonRequired"));
@@ -716,7 +687,7 @@ export function SupplierAndCounterOfferPanel({
                   try {
                     await apiFetch(`/api/leader/orders/${orderId}/send-counter-offer`, {
                       method: "POST",
-                      body: JSON.stringify({ leader_id: leaderId, message: draftMsg }),
+                      body: JSON.stringify({ message: draftMsg }),
                     });
                     setSentNotice(t("counterOfferSentWaiting"));
                     onCounterOfferSent?.();
@@ -777,7 +748,7 @@ export function BankSummaryPanel({
       const consent = await apiFetch<{ consent_event_id: string }>(`/api/leader/shgs/${shgId}/consent`, {
         method: "POST",
         body: JSON.stringify({
-          granted_by_member_id: leaderId,
+
           recipient_type: "BANK",
           recipient_id: "SBI",
           purpose: "Group creditworthiness summary share",

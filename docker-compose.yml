@@ -56,7 +56,7 @@ services:
       DATABASE_URL: postgresql+psycopg://sakhisetu:sakhisetu@postgres:5432/sakhisetu
       REDIS_URL: redis://redis:6379/0
     depends_on:
-      postgres:
+      backend:
         condition: service_healthy
       redis:
         condition: service_healthy

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "./api";
 import { LANGUAGES, type Language, type TranslationKey, useI18n } from "./i18n";
-import { type DashboardData, type Order, type Page, initials, money } from "./workspace";
+import { type DashboardData, type Order, type Page, money } from "./workspace";
 import { Overview } from "./components/Overview";
 import { Orders } from "./components/Orders";
 import { Communications } from "./components/Communications";
@@ -33,6 +33,7 @@ import { MemberView } from "./components/MemberView";
 import { StatusBadge } from "./components/StatusBadge";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
+import { LeaderAccountMenu } from "./components/LeaderAccountMenu";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Toast, ToastProvider, ToastViewport } from "./components/ui/tabs-toast";
 
@@ -51,11 +52,10 @@ function routeFromHash() {
   return { page: sections.find((item) => item.id === page)?.id || ("dashboard" as Page), id: id || null };
 }
 
-export default function App() {
+export default function App({ leaderId, groupId, onLogout }: { leaderId: string; groupId: string; onLogout: () => void }) {
   const { lang, setLang, t, tData } = useI18n();
   const [route, setRoute] = useState(routeFromHash);
   const [dash, setDash] = useState<DashboardData | null>(null);
-  const [leaderId, setLeaderId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -82,15 +82,7 @@ export default function App() {
     setLoading(true);
     setError("");
     try {
-      let id = knownId;
-      if (!id) {
-        const boot = await apiFetch<{ shg_id: string; leader_id: string }>("/api/bootstrap", {
-          method: "POST",
-        });
-        if (request !== generation.current) return;
-        id = boot.shg_id;
-        setLeaderId(boot.leader_id);
-      }
+      const id = knownId ?? groupId;
       const result = await apiFetch<DashboardData>(`/api/leader/shgs/${id}/dashboard`);
       if (request === generation.current) setDash(result);
     } catch (err) {
@@ -99,7 +91,7 @@ export default function App() {
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, []);
+  }, [groupId]);
   useEffect(() => {
     void load();
     return () => {
@@ -298,13 +290,8 @@ export default function App() {
               <Bell />
               {attention > 0 && <i />}
             </button>
-            <div className="profile">
-              <span className="avatar profile-avatar">{initials(leader?.name || t("groupLeader"))}</span>
-              <div>
-                <strong>{leader?.name ? tData(leader.name) : t("groupLeader")}</strong>
-                <small>{t("groupLeader")}</small>
-              </div>
-            </div>
+            <LeaderAccountMenu name={leader?.name || t("groupLeader")} onLogout={onLogout}
+              onSaved={() => void load(groupId)} />
           </header>
           <main id="main-content" tabIndex={-1} className="content">
             {error && (
@@ -377,11 +364,11 @@ export default function App() {
                 )}
                 {page === "communications" && (
                   <Communications
+                    leaderId={leaderId}
                     key={route.id}
                     initialId={route.id}
                     orders={dash.orders}
                     shgId={dash.shg.id}
-                    leaderId={leaderId}
                     openOrder={(id) => navigate("orders", id)}
                     onChange={afterChange}
                   />
@@ -423,7 +410,6 @@ export default function App() {
                 {page === "members" && (
                   <MemberView
                     dash={dash}
-                    leaderId={leaderId}
                     selectedId={route.id}
                     onRegistered={(id) => {
                       navigate("members", id);

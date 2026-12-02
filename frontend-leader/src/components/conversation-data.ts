@@ -42,12 +42,12 @@ export const channelKeys: Record<string, TranslationKey> = {
   leader_manual: "channelManual",
 };
 
-export function useInbox(shgId: string, leaderId: string, query: string) {
+export function useInbox(shgId: string, query: string) {
   const root = `/api/leader/shgs/${shgId}/communications`;
   const request = useCallback(
     <T>(path: string, init?: RequestInit) =>
-      apiFetch<T>(root + path, { ...init, headers: { "X-Leader-Id": leaderId } }),
-    [root, leaderId],
+      apiFetch<T>(root + path, init),
+    [root],
   );
   const [threads, setThreads] = useState<Conversation[]>([]);
   const [error, setError] = useState("");

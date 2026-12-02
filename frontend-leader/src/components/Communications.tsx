@@ -53,11 +53,9 @@ type CommsRecord = {
 
 function BroadcastComposer({
   shgId,
-  leaderId,
   onSent,
 }: {
   shgId: string;
-  leaderId: string;
   onSent: (msg: string) => void;
 }) {
   const [factText, setFactText] = useState("");
@@ -77,7 +75,7 @@ function BroadcastComposer({
         {
           method: "POST",
           body: JSON.stringify({
-            leader_id: leaderId,
+
             fact_text: factText.trim(),
             action_text: actionText.trim(),
             request_text: requestText.trim(),
@@ -154,10 +152,6 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
   const [comms, setComms] = useState<CommsRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
-  const [ivrPhone, setIvrPhone] = useState("+919800000002");
-  const [ivrOutput, setIvrOutput] = useState<string>("");
-  const [ivrBusy, setIvrBusy] = useState(false);
-
   const loadAll = useCallback(
     (signal?: AbortSignal) => {
       setLoading(true);
@@ -188,23 +182,6 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
     loadAll(controller.signal);
     return () => controller.abort();
   }, [loadAll, inbox.revision, commsTick]);
-
-  async function testIvr(digits: string) {
-    setIvrBusy(true);
-    try {
-      const res = await fetch("/api/webhooks/exotel/self-service", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ From: ivrPhone, digits: digits || undefined, shg_id: shgId }),
-      });
-      const xml = await res.text();
-      setIvrOutput(xml);
-    } catch (e: unknown) {
-      setIvrOutput(e instanceof Error ? e.message : "IVR request failed");
-    } finally {
-      setIvrBusy(false);
-    }
-  }
 
   return (
     <div className="space-y-4">
@@ -255,42 +232,6 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
         )}
       </Card>
 
-      <Card className="comm-notices">
-        <h2>
-          <Phone size={20} />
-          Member Self-Service IVR Simulator (Exotel Automated Call)
-        </h2>
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <input
-            aria-label="Member phone for IVR"
-            value={ivrPhone}
-            onChange={(e) => setIvrPhone(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-            placeholder="+919800000002"
-          />
-          <Button onClick={() => testIvr("")} disabled={ivrBusy}>
-            Dial Menu
-          </Button>
-          <Button onClick={() => testIvr("1")} disabled={ivrBusy}>
-            Press 1 (Allocations)
-          </Button>
-          <Button onClick={() => testIvr("2")} disabled={ivrBusy}>
-            Press 2 (Earnings)
-          </Button>
-          <Button onClick={() => testIvr("3")} disabled={ivrBusy}>
-            Press 3 (Replay Last)
-          </Button>
-          <Button onClick={() => testIvr("4")} disabled={ivrBusy}>
-            Press 4 (Report)
-          </Button>
-        </div>
-        {ivrOutput && (
-          <pre className="p-3 rounded-lg bg-slate-900 text-slate-100 text-xs overflow-x-auto whitespace-pre-wrap">
-            {ivrOutput}
-          </pre>
-        )}
-      </Card>
-
       {records.length > 0 && (
         <Card className="comm-notices">
           <h2>
@@ -314,19 +255,19 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
 }
 
 export function Communications({
+  leaderId,
   initialId,
   shgId,
-  leaderId,
   orders,
   openOrder,
   onChange,
 }: {
   shgId: string;
-  leaderId: string;
   orders: Order[];
   openOrder: (id: string) => void;
   onChange: (message: string) => void;
   initialId: string | null;
+  leaderId: string;
 }) {
   const { lang, t, tData } = useI18n();
   const [channel, setChannel] = useState(initialId ? "other" : whatsapp);
@@ -337,7 +278,7 @@ export function Communications({
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [commsTick, setCommsTick] = useState(0);
   const small = useSmallScreen();
-  const inbox = useInbox(shgId, leaderId, query);
+  const inbox = useInbox(shgId, query);
   const pendingThread = useRef(initialId);
   useEffect(() => {
     if (!pendingThread.current) return;
@@ -417,7 +358,6 @@ export function Communications({
               </DialogDescription>
               <BroadcastComposer
                 shgId={shgId}
-                leaderId={leaderId}
                 onSent={(msg) => {
                   setBroadcastOpen(false);
                   setCommsTick((n) => n + 1);
@@ -528,9 +468,9 @@ export function Communications({
               {current ? (
                 <ConversationWorkspace
                   key={current.id}
+                  leaderId={leaderId}
                   thread={current}
                   inbox={inbox}
-                  leaderId={leaderId}
                   openOrder={openOrder}
                   orders={orders}
                   onChange={onChange}

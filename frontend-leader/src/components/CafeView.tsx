@@ -6,7 +6,7 @@ import { useI18n } from "../i18n";
 /** JanAI Café Assisted-Entry View (§3, §12): large touch targets, fewer steps, explicit consent. */
 export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: () => void }) {
   const { t } = useI18n();
-  const [memberPhone, setMemberPhone] = useState("+919800000004");
+  const [memberPhone, setMemberPhone] = useState("");
   const [intent, setIntent] = useState("BLOCKER_REPORT");
   const [notes, setNotes] = useState("");
   const [consented, setConsented] = useState(false);
@@ -27,7 +27,6 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
           member_phone: memberPhone,
           intent_override: intent,
           notes_text: notes,
-          operator_id: "janai_cafe_operator_1",
           member_consented: consented,
         }),
       });

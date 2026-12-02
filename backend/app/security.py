@@ -1,5 +1,6 @@
 """Field-level encryption, deterministic blind indexing, JWT tokens, and RBAC."""
 
+import re
 import base64
 import hashlib
 import hmac
@@ -79,3 +80,12 @@ def create_access_token(
 
 def decode_access_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, get_settings().sakhi_jwt_secret, algorithms=["HS256"])
+
+
+def canonical_member_phone(value: str) -> str:
+    phone = re.sub(r"[\s().-]", "", value)
+    if re.fullmatch(r"[0-9]{10}", phone):
+        phone = "+91" + phone
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
+        raise ValueError("Enter a 10-digit Indian number or include the country code")
+    return phone

@@ -49,7 +49,13 @@ def _setup_proposed_order(db_session, *, code: str):
     return shg.id, leader.id, order, chosen
 
 
-def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_session):
+def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_session, monkeypatch):
+    from app.services import notifications
+    urls = []
+    async def sandbox_call(phone, url):
+        urls.append(url)
+        return {"status": "SANDBOX_CALL_QUEUED"}
+    monkeypatch.setattr(notifications, "trigger_exotel_outbound_call", sandbox_call)
     shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-COMMS1")
 
     approve_res = client.post(
@@ -74,9 +80,11 @@ def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_sessio
     assert statuses_by_channel["basic_phone_voice"] == "SANDBOX_CALL_QUEUED"
     assert statuses_by_channel["janai_cafe"] == "READY_FOR_CAFE_PICKUP"
 
-    # Verify ExoML endpoint serves spoken script for any CommsLog
+    # The gateway receives a short-lived ticket for this specific notification.
     sample_log = logs[0]
     exoml_res = client.get(f"/api/webhooks/exotel/comms/{sample_log.id}")
+    assert exoml_res.status_code == 401
+    exoml_res = client.get(urls[0])
     assert exoml_res.status_code == 200
     assert "<Response>" in exoml_res.text
     assert order.order_code in exoml_res.text
@@ -135,7 +143,7 @@ def test_member_self_service_ivr_menu_and_options(client, db_session):
 
     # 1. Initial call (no digits) -> ExoML Gather menu
     menu_res = client.post(
-        "/api/webhooks/exotel/self-service",
+        "/api/webhooks/exotel/self-service", headers={"Authorization": "Bearer test-voice"},
         json={"From": member.phone_enc, "shg_id": shg_id},
     )
     assert menu_res.status_code == 200
@@ -144,7 +152,7 @@ def test_member_self_service_ivr_menu_and_options(client, db_session):
 
     # 2. Press 1 -> current job allocation
     opt1 = client.post(
-        "/api/webhooks/exotel/self-service",
+        "/api/webhooks/exotel/self-service", headers={"Authorization": "Bearer test-voice"},
         json={"From": member.phone_enc, "digits": "1", "shg_id": shg_id},
     )
     assert opt1.status_code == 200
@@ -153,7 +161,7 @@ def test_member_self_service_ivr_menu_and_options(client, db_session):
 
     # 3. Press 2 -> earnings & payout status
     opt2 = client.post(
-        "/api/webhooks/exotel/self-service",
+        "/api/webhooks/exotel/self-service", headers={"Authorization": "Bearer test-voice"},
         json={"From": member.phone_enc, "digits": "2", "shg_id": shg_id},
     )
     assert opt2.status_code == 200
@@ -161,7 +169,7 @@ def test_member_self_service_ivr_menu_and_options(client, db_session):
 
     # 4. Press 3 -> replay latest CommsLog
     opt3 = client.post(
-        "/api/webhooks/exotel/self-service",
+        "/api/webhooks/exotel/self-service", headers={"Authorization": "Bearer test-voice"},
         json={"From": member.phone_enc, "digits": "3", "shg_id": shg_id},
     )
     assert opt3.status_code == 200

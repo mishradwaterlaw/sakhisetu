@@ -19,8 +19,8 @@ const assignmentStatus: Record<string, TranslationKey> = {
   COMPLETED: "workCompleted", REASSIGNED: "workReassigned", OVERRIDDEN: "workOverridden",
 };
 
-export function MemberProfile({ member, shg, leaderId, back }: {
-  member: Member; shg: DashboardData["shg"]; leaderId: string; back: () => void;
+export function MemberProfile({ member, shg, back }: {
+  member: Member; shg: DashboardData["shg"]; back: () => void;
 }) {
   const { t, tData, lang } = useI18n();
   const [profile, setProfile] = useState<WorkProfile>();
@@ -30,11 +30,11 @@ export function MemberProfile({ member, shg, leaderId, back }: {
     const controller = new AbortController();
     setFailed(false);
     apiFetch<WorkProfile>(`/api/leader/shgs/${shg.id}/members/${member.id}`, {
-      headers: { "X-Leader-Id": leaderId }, signal: controller.signal,
+      signal: controller.signal,
     }).then(result => { if (!controller.signal.aborted) setProfile(result); })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [member.id, shg.id, leaderId, revision]);
+  }, [member.id, shg.id, revision]);
 
   const [opening, setOpening] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -44,7 +44,7 @@ export function MemberProfile({ member, shg, leaderId, back }: {
     try {
       const result = await apiFetch<{ id: string }>(
         `/api/leader/shgs/${shg.id}/communications/members/${member.id}/conversation`,
-        { method: "PUT", headers: { "X-Leader-Id": leaderId } },
+        { method: "PUT" },
       );
       window.location.hash = "communications/" + result.id;
     } catch {

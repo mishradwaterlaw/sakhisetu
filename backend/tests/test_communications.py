@@ -2,7 +2,7 @@ from app.models.intake import InboundMessage, Order
 from app.models.people import Member, SHG
 
 
-def test_leader_inbox_links_orders_and_scopes_messages_to_group(client, db_session):
+def test_leader_inbox_links_orders_and_scopes_messages_to_group(client, db_session, anonymous_client):
     leader = db_session.query(Member).filter_by(role="leader").one()
     order = db_session.query(Order).filter_by(shg_id=leader.shg_id).one()
     other = SHG(name="Other test group")
@@ -14,7 +14,7 @@ def test_leader_inbox_links_orders_and_scopes_messages_to_group(client, db_sessi
 
     inbox = f"/api/leader/shgs/{leader.shg_id}/communications"
     headers = {"X-Leader-Id": leader.id}
-    assert client.get(inbox).status_code == 401
+    assert anonymous_client.get(inbox, headers=headers).status_code == 401
     assert client.get(f"/api/leader/shgs/{other.id}/communications", headers=headers).status_code == 403
     response = client.get(inbox, headers=headers)
     assert response.status_code == 200
@@ -26,7 +26,7 @@ def test_leader_inbox_links_orders_and_scopes_messages_to_group(client, db_sessi
     assert message["sender"]
 
 
-def test_timeline_search_pagination_and_independent_read_positions(client, db_session):
+def test_timeline_search_pagination_and_independent_read_positions(client, db_session, anonymous_client, sign_in_as):
     leader = db_session.query(Member).filter_by(role="leader").one()
     path = f"/api/leader/shgs/{leader.shg_id}/communications/conversations"
     headers = {"X-Leader-Id": leader.id}
@@ -51,12 +51,12 @@ def test_timeline_search_pagination_and_independent_read_positions(client, db_se
     other = db_session.query(Member).filter_by(role="member").first()
     other.role = "leader"
     db_session.commit()
-    theirs = {"X-Leader-Id": other.id}
-    assert client.get(path, params={"q": "lining fabric"}, headers=theirs).json()["conversations"][0]["unread"] == 2
+    sign_in_as(anonymous_client, other)
+    assert anonymous_client.get(path, params={"q": "lining fabric"}).json()["conversations"][0]["unread"] == 2
     assert client.get(path, params={"q": "%"}, headers=headers).json()["conversations"] == []
 
 
-def test_linking_and_workspace_scope(client, db_session):
+def test_linking_and_workspace_scope(client, db_session, anonymous_client):
     from app.models.communications import Conversation
     leader = db_session.query(Member).filter_by(role="leader").one()
     other = SHG(name="Separate workspace")
@@ -68,7 +68,7 @@ def test_linking_and_workspace_scope(client, db_session):
     db_session.commit()
     base = f"/api/leader/shgs/{leader.shg_id}/communications/conversations"
     h = {"X-Leader-Id": leader.id}
-    assert client.get(base).status_code == 401
+    assert anonymous_client.get(base, headers=h).status_code == 401
     assert client.get(f"{base}/{foreign_thread.id}", headers=h).status_code == 404
     threads = client.get(base, headers=h).json()["conversations"]
     assert all(t["id"] != foreign_thread.id for t in threads)
@@ -88,7 +88,7 @@ def test_projection_for_existing_new_and_onboarded_contacts(client, db_session):
     base = f"/api/leader/shgs/{leader.shg_id}/communications/conversations"
     h = {"X-Leader-Id": leader.id}
     incoming = {"shg_id": leader.shg_id, "sender_phone": "+919111222333", "text": "Sample packing question"}
-    new = client.post("/api/webhooks/whatsapp", json=incoming).json()
+    new = client.post("/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"}, json=incoming).json()
     assert new["status"] == "QUARANTINED"
     candidate, = client.get(base, params={"q": "Sample packing"}, headers=h).json()["conversations"]
     thread = base + "/" + candidate["id"]
@@ -96,7 +96,7 @@ def test_projection_for_existing_new_and_onboarded_contacts(client, db_session):
     identity = {"leader_id": leader.id, "name": "Workshop buyer", "phone": incoming["sender_phone"]}
     resp = client.post(f"/api/leader/quarantine/{new['inbound_message_id']}/onboard-buyer", headers=h, json=identity)
     assert resp.is_success
-    client.post("/api/webhooks/whatsapp", json={**incoming, "text": "Another packing question"})
+    client.post("/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"}, json={**incoming, "text": "Another packing question"})
     assert client.get(thread, headers=h).json()["participants"] == ["Workshop buyer"]
     assert len(client.get(thread, headers=h).json()["messages"]) == 2
     for _ in range(2):

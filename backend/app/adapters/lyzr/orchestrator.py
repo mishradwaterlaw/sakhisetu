@@ -24,6 +24,7 @@ from app.config import get_settings
 from app.models.catalogue import Product, TaskTemplate, TemplateRequirement, Tool
 from app.models.governance import AgentEvent, CommsLog
 from app.models.intake import Clarification, ExtractedField, InboundMessage, Order, OrderLine
+from app.models.auth import GroupBuyer
 from app.models.people import Member, Party, SHG
 from app.models.planning import Task, TaskDependency
 from app.models.quality import QualityRubric
@@ -271,9 +272,9 @@ def _run_intake(
 
     # Step 2: IDENTIFY — match sender or quarantine (§4.2)
     t1 = time.perf_counter()
-    member = db.scalar(select(Member).where(Member.phone_hash == phone_hash, Member.shg_id == shg_id)) if phone_hash else None
+    member = db.scalar(select(Member).where(Member.phone_hash == phone_hash, Member.shg_id == shg_id, Member.is_active.is_(True))) if phone_hash else None
     party = (
-        db.scalar(select(Party).where(Party.phone_hash == phone_hash))
+        db.scalar(select(Party).join(GroupBuyer).where(Party.phone_hash == phone_hash, GroupBuyer.shg_id == shg_id))
         if (phone_hash and not member)
         else None
     )

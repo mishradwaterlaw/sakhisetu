@@ -7,9 +7,8 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { channelKeys } from "./conversation-data";
 
-export function RegisterMember({ shg, leaderId, onRegistered }: {
+export function RegisterMember({ shg, onRegistered }: {
   shg: DashboardData["shg"];
-  leaderId: string;
   onRegistered: (id: string) => void;
 }) {
   const { t, tData } = useI18n();
@@ -32,7 +31,7 @@ export function RegisterMember({ shg, leaderId, onRegistered }: {
     try {
       const result = await apiFetch<{ member_id: string }>(`/api/leader/shgs/${shg.id}/members`, {
         method: "POST",
-        headers: { "X-Leader-Id": leaderId },
+
         body: JSON.stringify({
           name: value("name"), phone, preferred_language: value("language"), default_channel: value("channel"),
           skills: tags("skills"), tools: tags("tools"), available_minutes_per_day: Number(value("minutes")),
