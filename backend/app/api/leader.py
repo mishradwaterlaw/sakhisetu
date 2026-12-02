@@ -1387,3 +1387,40 @@ def send_group_broadcast(shg_id: str, body: GroupBroadcastIn, db: Session = Depe
         "dispatch_mode": dispatch_info.get("mode"),
         "comms_ids": comms_ids,
     }
+
+
+@router.get("/shgs/{shg_id}/comms")
+def list_shg_comms(shg_id: str, limit: int = 50, db: Session = Depends(get_db)):
+    """List outbound CommsLog records (queued, scheduled, and dispatched) for the SHG."""
+    from app.models.governance import CommsLog
+
+    shg = db.get(SHG, shg_id)
+    if not shg:
+        raise HTTPException(status_code=404, detail="SHG not found")
+    logs = db.scalars(
+        select(CommsLog)
+        .where(CommsLog.shg_id == shg_id)
+        .order_by(CommsLog.created_at.desc())
+        .limit(min(max(limit, 1), 200))
+    ).all()
+    member_names = {
+        m.id: m.name for m in db.scalars(select(Member).where(Member.shg_id == shg_id)).all()
+    }
+    return {
+        "comms": [
+            {
+                "id": log.id,
+                "recipient_member_id": log.recipient_member_id,
+                "recipient_name": member_names.get(log.recipient_member_id, "Group"),
+                "channel": log.channel,
+                "language": log.language,
+                "message_category": log.message_category,
+                "fact_text": log.fact_text,
+                "action_text": log.action_text,
+                "request_text": log.request_text,
+                "delivery_status": log.delivery_status,
+                "created_at": log.created_at.isoformat(),
+            }
+            for log in logs
+        ]
+    }

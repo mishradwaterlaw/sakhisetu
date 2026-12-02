@@ -117,6 +117,10 @@ def test_group_broadcast_immediate_and_scheduled(client, db_session):
     assert first_log is not None
     assert first_log.delivery_status == "QUEUED"
 
+    comms_res = client.get(f"/api/leader/shgs/{shg.id}/comms")
+    assert comms_res.status_code == 200
+    assert len(comms_res.json()["comms"]) >= 10
+
 
 def test_member_self_service_ivr_menu_and_options(client, db_session):
     shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-IVR1")
