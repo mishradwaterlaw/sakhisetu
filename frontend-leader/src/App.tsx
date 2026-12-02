@@ -8,6 +8,7 @@ import {
   CircleDollarSign,
   Factory,
   House,
+  Languages,
   LayoutGrid,
   Menu,
   MessageSquare,
@@ -19,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { apiFetch } from "./api";
+import { LANGUAGES, type Language, type TranslationKey, useI18n } from "./i18n";
 import { type DashboardData, type Order, type Page, initials, money } from "./workspace";
 import { Overview } from "./components/Overview";
 import { Orders } from "./components/Orders";
@@ -32,15 +34,15 @@ import { Card } from "./components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Toast, ToastProvider, ToastViewport } from "./components/ui/tabs-toast";
 
-const sections: { id: Page; title: string; icon: LucideIcon }[] = [
-  { id: "dashboard", title: "Dashboard", icon: LayoutGrid },
-  { id: "orders", title: "Orders", icon: Package },
-  { id: "production", title: "Production", icon: Factory },
-  { id: "members", title: "Members", icon: Users },
-  { id: "communications", title: "Communications", icon: MessageSquare },
-  { id: "payouts", title: "Payouts", icon: Wallet },
-  { id: "insights", title: "Insights", icon: ChartNoAxesColumnIncreasing },
-  { id: "cafe", title: "JanAI Café", icon: Store },
+const sections: { id: Page; titleKey: TranslationKey; icon: LucideIcon }[] = [
+  { id: "dashboard", titleKey: "navDashboard", icon: LayoutGrid },
+  { id: "orders", titleKey: "navOrders", icon: Package },
+  { id: "production", titleKey: "navProduction", icon: Factory },
+  { id: "members", titleKey: "navMembers", icon: Users },
+  { id: "communications", titleKey: "navCommunications", icon: MessageSquare },
+  { id: "payouts", titleKey: "navPayouts", icon: Wallet },
+  { id: "insights", titleKey: "navInsights", icon: ChartNoAxesColumnIncreasing },
+  { id: "cafe", titleKey: "navCafe", icon: Store },
 ];
 function routeFromHash() {
   const [page, id] = window.location.hash.slice(1).split("/");
@@ -48,6 +50,7 @@ function routeFromHash() {
 }
 
 export default function App() {
+  const { lang, setLang, t, tData } = useI18n();
   const [route, setRoute] = useState(routeFromHash);
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [leaderId, setLeaderId] = useState("");
@@ -113,9 +116,9 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    document.title = currentSection.title + " · SakhiSetu";
+    document.title = t(currentSection.titleKey) + " · SakhiSetu";
     window.scrollTo(0, 0);
-  }, [page, currentSection.title]);
+  }, [page, currentSection.titleKey, lang, t]);
   function navigate(target: Page, id?: string) {
     window.location.hash = target + (id ? "/" + id : "");
     setMenuOpen(false);
@@ -144,7 +147,7 @@ export default function App() {
     [...(dash?.unrouted_messages || []), ...(dash?.quarantined_messages || [])].map((m) => m.id),
   ).size;
   const term = query.trim().toLowerCase();
-  const navMatches = sections.filter((section) => section.title.toLowerCase().includes(term));
+  const navMatches = sections.filter((section) => t(section.titleKey).toLowerCase().includes(term));
   const orderMatches =
     dash?.orders
       .filter((o) =>
@@ -158,21 +161,21 @@ export default function App() {
         <img src="/lotus.svg" alt="" width="43" height="39" />
         <span>
           <strong>SakhiSetu</strong>
-          <small>Women · Work · Enterprise</small>
+          <small>{t("tagline")}</small>
         </span>
       </a>
       <nav aria-label="Main navigation">
-        {sections.map(({ id, title, icon: Icon }, index) => (
+        {sections.map(({ id, titleKey, icon: Icon }, index) => (
           <div key={id}>
-            {index === 0 && <span className="nav-label">Workspace</span>}
-            {id === "cafe" && <span className="nav-label secondary">Assisted services</span>}
+            {index === 0 && <span className="nav-label">{t("workspace")}</span>}
+            {id === "cafe" && <span className="nav-label secondary">{t("assistedServices")}</span>}
             <a
               href={"#" + id}
               aria-current={id === page ? "page" : undefined}
               onClick={() => setMenuOpen(false)}
             >
               <Icon />
-              {title}
+              {t(titleKey)}
               {id === "communications" && attention > 0 && <span className="nav-count">{attention}</span>}
             </a>
           </div>
@@ -183,8 +186,8 @@ export default function App() {
           <House />
         </span>
         <div>
-          <strong>{dash?.shg.name || "Group workspace"}</strong>
-          <small>{dash?.shg.village || "Leader desk"}</small>
+          <strong>{dash?.shg.name ? tData(dash.shg.name) : t("groupWorkspace")}</strong>
+          <small>{dash?.shg.village ? tData(dash.shg.village) : t("leaderDesk")}</small>
         </div>
       </div>
     </>
@@ -200,13 +203,13 @@ export default function App() {
             document.getElementById("main-content")?.focus();
           }}
         >
-          Skip to content
+          {t("skipToContent")}
         </a>
         <aside className="sidebar">{nav}</aside>
         <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
           <DialogContent className="mobile-sheet">
-            <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
-            <DialogDescription className="sr-only">Choose a workspace section.</DialogDescription>
+            <DialogTitle className="sr-only">{t("workspace")}</DialogTitle>
+            <DialogDescription className="sr-only">{t("workspace")}</DialogDescription>
             {nav}
           </DialogContent>
         </Dialog>
@@ -220,12 +223,12 @@ export default function App() {
               <Menu />
             </button>
             <div className="breadcrumb">
-              <span>Workspace</span>
+              <span>{t("workspace")}</span>
               <ChevronRight />
-              {currentSection.title}
+              {t(currentSection.titleKey)}
             </div>
             <button
-              aria-label="Search workspace"
+              aria-label={t("searchWorkspace")}
               className="global-search"
               onClick={() => {
                 setQuery("");
@@ -233,22 +236,36 @@ export default function App() {
               }}
             >
               <Search />
-              <span>Search workspace…</span>
+              <span>{t("searchWorkspace")}</span>
               <kbd>⌘ K</kbd>
             </button>
+            <label className="lang-switch">
+              <Languages />
+              <select
+                aria-label={t("languageLabel")}
+                value={lang}
+                onChange={(e) => setLang(e.target.value as Language)}
+              >
+                {LANGUAGES.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.nativeLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               className="icon-button bell"
-              aria-label={`Open communications, ${attention} messages need review`}
+              aria-label={`${t("navCommunications")} (${attention})`}
               onClick={() => navigate("communications")}
             >
               <Bell />
               {attention > 0 && <i />}
             </button>
             <div className="profile">
-              <span className="avatar profile-avatar">{initials(leader?.name || "Group Leader")}</span>
+              <span className="avatar profile-avatar">{initials(leader?.name || t("groupLeader"))}</span>
               <div>
-                <strong>{leader?.name || "Group leader"}</strong>
-                <small>Group leader</small>
+                <strong>{leader?.name ? tData(leader.name) : t("groupLeader")}</strong>
+                <small>{t("groupLeader")}</small>
               </div>
             </div>
           </header>
@@ -258,7 +275,7 @@ export default function App() {
                 <AlertCircle size={18} />
                 <span>{error}</span>
                 <Button disabled={loading} onClick={() => load(shgId)}>
-                  Retry connection
+                  {t("retryConnection")}
                 </Button>
               </div>
             )}
@@ -266,12 +283,12 @@ export default function App() {
               <div className="page-stack">
                 <section className="welcome">
                   <div className="welcome-copy">
-                    <div className="welcome-date">Leader workspace</div>
-                    <h1>{currentSection.title}</h1>
+                    <div className="welcome-date">{t("leaderDesk")}</div>
+                    <h1>{t(currentSection.titleKey)}</h1>
                     <p>
                       {loading
-                        ? "Loading your group’s workspace…"
-                        : "Connect to the group ledger to view your workspace."}
+                        ? t("loadingWorkspace")
+                        : t("connectLedger")}
                     </p>
                   </div>
                   <img className="workshop-art" src="/textile-workshop.webp" alt="" />
@@ -316,7 +333,7 @@ export default function App() {
                               text: "New order: 40 Cotton Tote Bag pieces at Rs 185 per piece, due in 12 days",
                             }),
                           }),
-                        "Simulated buyer order received.",
+                        t("simulatedOrderToast"),
                       )
                     }
                   />
@@ -334,8 +351,8 @@ export default function App() {
                   <div className="page-stack">
                     <div className="page-heading">
                       <div>
-                        <h1>Production</h1>
-                        <p>Follow assigned work, quality checks, and open blockers.</p>
+                        <h1>{t("navProduction")}</h1>
+                        <p>{t("productionSubtitle")}</p>
                       </div>
                     </div>
                     <LiveMemberTrackingTable rows={dash.member_live_status} />
@@ -343,7 +360,7 @@ export default function App() {
                       <div className="panel-heading">
                         <h2>
                           <AlertCircle />
-                          Open blockers
+                          {t("openBlockers")}
                         </h2>
                       </div>
                       {dash.open_blockers.length ? (
@@ -353,13 +370,13 @@ export default function App() {
                             onClick={() => navigate("orders", b.order_id)}
                             className="data-row"
                           >
-                            <span>{b.reason}</span>
-                            <small>{b.remaining_units} units remaining</small>
+                            <span>{tData(b.reason)}</span>
+                            <small>{t("unitsRemaining", { count: b.remaining_units })}</small>
                             <ChevronRight />
                           </button>
                         ))
                       ) : (
-                        <p className="quiet">No open production blockers.</p>
+                        <p className="quiet">{t("noOpenBlockers")}</p>
                       )}
                     </Card>
                   </div>
@@ -368,8 +385,8 @@ export default function App() {
                   <div className="page-stack">
                     <div className="page-heading">
                       <div>
-                        <h1>Members</h1>
-                        <p>Review individual work records, earnings, and notices.</p>
+                        <h1>{t("navMembers")}</h1>
+                        <p>{t("membersSubtitle")}</p>
                       </div>
                     </div>
                     <MemberView key={route.id} initialId={route.id} members={dash.members} />
@@ -379,8 +396,8 @@ export default function App() {
                   <div className="page-stack">
                     <div className="page-heading">
                       <div>
-                        <h1>JanAI Café</h1>
-                        <p>Record a member’s spoken update with their consent.</p>
+                        <h1>{t("navCafe")}</h1>
+                        <p>{t("cafeSubtitle")}</p>
                       </div>
                     </div>
                     <CafeView shgId={dash.shg.id} onSubmitted={() => afterChange()} />
@@ -390,22 +407,22 @@ export default function App() {
                   <div className="page-stack">
                     <div className="page-heading">
                       <div>
-                        <h1>Payouts</h1>
-                        <p>Review group payout batches and their contest windows.</p>
+                        <h1>{t("navPayouts")}</h1>
+                        <p>{t("payoutsSubtitle")}</p>
                       </div>
                     </div>
                     <Card>
                       <div className="panel-heading">
                         <h2>
                           <Wallet />
-                          Payout batches
+                          {t("payoutBatches")}
                         </h2>
                       </div>
                       {dash.payout_batches.length === 0 ? (
                         <div className="empty">
                           <Wallet />
-                          <h3>No payout batches yet</h3>
-                          <p>Group payouts will appear here when a batch is initiated.</p>
+                          <h3>{t("noPayoutBatchesYet")}</h3>
+                          <p>{t("noPayoutBatchesDesc")}</p>
                         </div>
                       ) : (
                         dash.payout_batches.map((b) => (
@@ -414,13 +431,13 @@ export default function App() {
                               <b>{money(b.total_amount_inr)}</b> <StatusBadge status={b.status} />
                               <p>
                                 {b.breakdown_snapshot
-                                  .map((x) => x.member_name + " · " + money(x.amount_inr))
+                                  .map((x) => tData(x.member_name) + " · " + money(x.amount_inr))
                                   .join(" / ")}
                               </p>
                             </div>
                             {b.status === "PAYOUT_APPROVED" && (
                               <Button variant="approvalGate" onClick={() => setConfirmBatch(b.id)}>
-                                Evaluate contest window
+                                {t("evaluateContestWindow")}
                               </Button>
                             )}
                           </div>
@@ -433,8 +450,8 @@ export default function App() {
                   <div className="page-stack">
                     <div className="page-heading">
                       <div>
-                        <h1>Insights</h1>
-                        <p>Track the financial impact and running costs of your group’s operations.</p>
+                        <h1>{t("navInsights")}</h1>
+                        <p>{t("insightsSubtitle")}</p>
                       </div>
                     </div>
                     <ImpactMetricWidget
@@ -445,7 +462,7 @@ export default function App() {
                       <div className="panel-heading">
                         <h2>
                           <CircleDollarSign />
-                          Operating cost
+                          {t("operatingCost")}
                         </h2>
                       </div>
                       <p className="quiet">{dash.usage_summary.period_ym}</p>
@@ -460,23 +477,23 @@ export default function App() {
         </div>
         <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
           <DialogContent className="search-dialog">
-            <DialogTitle>Search workspace</DialogTitle>
-            <DialogDescription className="sr-only">Find a page, order, product, or member.</DialogDescription>
+            <DialogTitle>{t("searchWorkspace")}</DialogTitle>
+            <DialogDescription className="sr-only">{t("searchPagesPlaceholder")}</DialogDescription>
             <div className="search-field">
               <Search />
               <input
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search pages, orders, products, or members…"
-                aria-label="Search workspace"
+                placeholder={t("searchPagesPlaceholder")}
+                aria-label={t("searchWorkspace")}
               />
             </div>
             <div className="search-results">
-              {navMatches.map(({ id, title, icon: Icon }) => (
+              {navMatches.map(({ id, titleKey, icon: Icon }) => (
                 <button key={id} onClick={() => navigate(id)}>
                   <Icon />
-                  <span>{title}</span>
+                  <span>{t(titleKey)}</span>
                   <ChevronRight />
                 </button>
               ))}
@@ -491,7 +508,7 @@ export default function App() {
                   <Package />
                   <span>
                     {o.order_code}
-                    <small>{o.product_name}</small>
+                    <small>{tData(o.product_name)}</small>
                   </span>
                   <ChevronRight />
                 </button>
@@ -500,22 +517,22 @@ export default function App() {
                 <button key={m.id} onClick={() => navigate("members", m.id)}>
                   <Users />
                   <span>
-                    {m.name}
-                    <small>Member record</small>
+                    {tData(m.name)}
+                    <small>{t("memberRecord")}</small>
                   </span>
                   <ChevronRight />
                 </button>
               ))}
               {!navMatches.length && !orderMatches.length && !memberMatches.length && (
-                <p className="quiet">No results for “{query}”.</p>
+                <p className="quiet">{t("noResultsFor", { query })}</p>
               )}
             </div>
           </DialogContent>
         </Dialog>
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogContent>
-            <DialogTitle>Create order</DialogTitle>
-            <DialogDescription>Enter the buyer’s request to create a draft for review.</DialogDescription>
+            <DialogTitle>{t("createOrder")}</DialogTitle>
+            <DialogDescription>{t("createOrderDesc")}</DialogDescription>
             {dash && (
               <ManualOrderForm
                 shgId={dash.shg.id}
@@ -526,7 +543,7 @@ export default function App() {
                   setCreateOpen(false);
                   setOrderSearchVersion((v) => v + 1);
                   navigate("orders", id);
-                  afterChange("Draft order created.");
+                  afterChange(t("createDraftOrder"));
                 }}
               />
             )}
@@ -534,14 +551,11 @@ export default function App() {
         </Dialog>
         <Dialog open={!!confirmBatch} onOpenChange={(open) => !open && setConfirmBatch(null)}>
           <DialogContent>
-            <DialogTitle>Evaluate contest window?</DialogTitle>
-            <DialogDescription>
-              The ledger can disburse this approved batch if its window has elapsed and there are no open
-              contests.
-            </DialogDescription>
+            <DialogTitle>{t("evaluateWindowTitle")}</DialogTitle>
+            <DialogDescription>{t("evaluateWindowDesc")}</DialogDescription>
             <div className="dialog-actions">
               <DialogClose asChild>
-                <Button>Cancel</Button>
+                <Button>{t("cancel")}</Button>
               </DialogClose>
               <Button
                 variant="approvalGate"
@@ -550,11 +564,11 @@ export default function App() {
                   setConfirmBatch(null);
                   mutate(
                     () => apiFetch(`/api/leader/payouts/${id}/evaluate-window`, { method: "POST" }),
-                    "Contest window evaluated.",
+                    t("evaluateWindowBtn"),
                   );
                 }}
               >
-                Evaluate window
+                {t("evaluateWindowBtn")}
               </Button>
             </div>
           </DialogContent>

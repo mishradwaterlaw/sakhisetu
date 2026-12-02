@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Copy, Scale, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api";
+import { useI18n, type TranslationKey } from "../i18n";
 import { Button } from "./ui/button";
 import { Card, CardHeader, CardTitle } from "./ui/card";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
@@ -16,24 +17,25 @@ export function ImpactMetricWidget({
   recoveryActionsResolved: number;
   loading?: boolean;
 }) {
+  const { t, tData } = useI18n();
   if (loading) {
     return (
       <Card aria-busy="true">
-        <div className="type-scale-sm text-[var(--text-secondary)]">Loading impact metrics...</div>
+        <div className="type-scale-sm text-[var(--text-secondary)]">{t("loadingImpactMetrics")}</div>
       </Card>
     );
   }
 
   return (
     <Card>
-      <div className="panel-heading"><h2><TrendingUp />Group protection</h2></div>
+      <div className="panel-heading"><h2><TrendingUp />{t("groupProtection")}</h2></div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-lg bg-[var(--status-success-bg)] p-4">
-          <p className="type-scale-sm">Underpricing caught</p>
+          <p className="type-scale-sm">{t("underpricingCaught")}</p>
           <strong className="large-value">₹{underpricingCaughtInr.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</strong>
         </div>
         <div className="rounded-lg bg-[var(--bg-surface-muted)] p-4">
-          <p className="type-scale-sm">Recovery actions resolved</p>
+          <p className="type-scale-sm">{t("recoveryActionsResolved")}</p>
           <strong className="large-value">{recoveryActionsResolved}</strong>
         </div>
       </div>
@@ -54,6 +56,7 @@ export function ManualOrderForm({
   products: { id: string; name: string }[];
   onCreated: (orderId: string) => void;
 }) {
+  const { t, tData } = useI18n();
   const [buyerId, setBuyerId] = useState(buyers[0]?.id || "");
   const [productName, setProductName] = useState(products[0]?.name || "Cotton Tote Bag");
   const [qty, setQty] = useState(25);
@@ -91,21 +94,28 @@ export function ManualOrderForm({
   return (
     <div className="form-stack">
       {err && <div className="error-box" role="alert">{err}</div>}
-      {!buyers.length ? <p className="quiet">Onboard a buyer in Communications to create an order.</p> : (
+      {!buyers.length ? <p className="quiet">{t("onboardBuyerToCreate")}</p> : (
         <form onSubmit={submit} className="form-stack">
-          <label className="field">Buyer<select value={buyerId || buyers[0]?.id || ""} onChange={e => setBuyerId(e.target.value)}>
-            {buyers.map(buyer => <option key={buyer.id} value={buyer.id}>{buyer.name}</option>)}
+          <label className="field">{t("buyer")}<select value={buyerId || buyers[0]?.id || ""} onChange={e => setBuyerId(e.target.value)}>
+            {buyers.map(buyer => <option key={buyer.id} value={buyer.id}>{tData(buyer.name)}</option>)}
           </select></label>
-          <label className="field">Product<Input required value={productName} onChange={e => setProductName(e.target.value)}/></label>
-          <div className="field-pair"><label className="field">Quantity (units)<Input required type="number" min={1} value={qty || ""} onChange={e => setQty(Number(e.target.value))}/></label>
-          <label className="field">Offer per unit (₹)<Input required type="number" min={0.01} step="0.01" value={price || ""} onChange={e => setPrice(Number(e.target.value))}/></label></div>
-          <label className="field">Due in (days)<Input required type="number" min={1} value={days || ""} onChange={e => setDays(Number(e.target.value))}/></label>
-          <Button type="submit" variant="primary" disabled={submitting || !productName.trim()}>{submitting ? "Creating…" : "Create draft order"}</Button>
+          <label className="field">{t("product")}<Input required value={productName} onChange={e => setProductName(e.target.value)}/></label>
+          <div className="field-pair"><label className="field">{t("quantityUnits")}<Input required type="number" min={1} value={qty || ""} onChange={e => setQty(Number(e.target.value))}/></label>
+          <label className="field">{t("offerPerUnitRs")}<Input required type="number" min={0.01} step="0.01" value={price || ""} onChange={e => setPrice(Number(e.target.value))}/></label></div>
+          <label className="field">{t("dueInDays")}<Input required type="number" min={1} value={days || ""} onChange={e => setDays(Number(e.target.value))}/></label>
+          <Button type="submit" variant="primary" disabled={submitting || !productName.trim()}>{submitting ? t("creating") : t("createDraftOrder")}</Button>
         </form>
       )}
     </div>
   );
 }
+
+const liveStatusKeys: Record<string, TranslationKey> = {
+  NOT_STARTED: "liveNOT_STARTED",
+  IN_PROGRESS: "liveIN_PROGRESS",
+  BLOCKED: "liveBLOCKED",
+  SUBMITTED: "liveSUBMITTED",
+};
 
 export function LiveMemberTrackingTable({
   rows,
@@ -122,6 +132,8 @@ export function LiveMemberTrackingTable({
   }[];
   loading?: boolean;
 }) {
+  const { t, tData } = useI18n();
+  const localizedRows = rows.map((r) => ({ ...r, displayName: tData(r.name) }));
   const statusStyle: Record<string, string> = {
     NOT_STARTED: "bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] border-[var(--border-neutral)]",
     IN_PROGRESS: "bg-[#E0F2FE] text-[#075985] border-[#7DD3FC]",
@@ -134,27 +146,27 @@ export function LiveMemberTrackingTable({
       <CardHeader>
         <CardTitle className="flex items-center gap-1.5">
           <ClipboardList className="w-4 h-4" strokeWidth={1.75} />
-          <span>Member production</span>
+          <span>{t("memberProduction")}</span>
         </CardTitle>
       </CardHeader>
 
       {loading ? (
         <div className="type-scale-sm text-[var(--text-secondary)] py-4" aria-busy="true">
-          Loading member statuses...
+          {t("loadingMemberStatuses")}
         </div>
       ) : rows.length === 0 ? (
-        <div className="type-scale-sm text-[var(--text-secondary)] py-4">No active SHG members found.</div>
+        <div className="type-scale-sm text-[var(--text-secondary)] py-4">{t("noActiveMembers")}</div>
       ) : (
         <div className="space-y-3">
           <div className="h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rows} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
+              <BarChart data={localizedRows} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#CBD5E1" />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#475569" }} />
+                <XAxis dataKey="displayName" tick={{ fontSize: 11, fill: "#475569" }} />
                 <YAxis tick={{ fontSize: 11, fill: "#475569" }} />
                 <Tooltip />
-                <Bar dataKey="assigned_units" name="Assigned Units" fill="#973659" />
-                <Bar dataKey="passed_units" name="QC Passed Units" fill="#538069" />
+                <Bar dataKey="assigned_units" name={t("colPassedAssigned")} fill="#973659" />
+                <Bar dataKey="passed_units" name={t("qcPassed")} fill="#538069" />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -162,30 +174,30 @@ export function LiveMemberTrackingTable({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Member</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Passed / Assigned</TableHead>
-                <TableHead>Workload Pref</TableHead>
+                <TableHead>{t("colMember")}</TableHead>
+                <TableHead>{t("colStatus")}</TableHead>
+                <TableHead>{t("colPassedAssigned")}</TableHead>
+                <TableHead>{t("colWorkloadPref")}</TableHead>
               </TableRow>
             </TableHeader>
             <tbody>
               {rows.map((r) => (
                 <TableRow key={r.member_id}>
                   <TableCell>
-                    <div className="font-bold">{r.name}</div>
+                    <div className="font-bold">{tData(r.name)}</div>
                     {r.unhonored_preference_reason && (
-                      <div className="type-scale-xs text-[var(--status-warning)] mt-0.5">{r.unhonored_preference_reason}</div>
+                      <div className="type-scale-xs text-[var(--status-warning)] mt-0.5">{tData(r.unhonored_preference_reason)}</div>
                     )}
                   </TableCell>
                   <TableCell>
                     <span className={`inline-block px-2 py-0.5 rounded border type-scale-xs ${statusStyle[r.live_status] || statusStyle.NOT_STARTED}`}>
-                      {r.live_status.replace("_", " ")}
+                      {liveStatusKeys[r.live_status] ? t(liveStatusKeys[r.live_status]) : r.live_status.replace("_", " ")}
                     </span>
                   </TableCell>
                   <TableCell>
                     {r.passed_units} / {r.assigned_units}
                   </TableCell>
-                  <TableCell className="uppercase">{r.workload_preference}</TableCell>
+                  <TableCell className="uppercase">{tData(r.workload_preference)}</TableCell>
                 </TableRow>
               ))}
             </tbody>
@@ -213,6 +225,7 @@ export function SideBySideQCQueue({
   rubric: { status: string; criteria: { criterion: string; target: string }[] } | null;
   onRecorded: () => void;
 }) {
+  const { t, tData } = useI18n();
   const [flagReason, setFlagReason] = useState("Uneven seam allowance");
   const [err, setErr] = useState<string | null>(null);
   const eligible = assignments.filter((a) => a.assigned_units > 0);
@@ -254,29 +267,29 @@ export function SideBySideQCQueue({
       <CardHeader>
         <CardTitle className="flex items-center gap-1.5">
           <Camera className="w-4 h-4" strokeWidth={1.75} />
-          <span>Quality checks</span>
+          <span>{t("qualityChecks")}</span>
         </CardTitle>
-        <span className="type-scale-xs text-[var(--text-secondary)]">Rubric: {rubric?.status || "STUB"}</span>
+        <span className="type-scale-xs text-[var(--text-secondary)]">{t("rubricLabel")}: {tData(rubric?.status || "STUB")}</span>
       </CardHeader>
 
       {!leaderOnRotation && (
         <div className="mb-2 rounded border border-[var(--status-warning)] bg-[var(--status-warning-bg)] px-3 py-2 type-scale-xs text-[var(--status-warning)]">
-          You are not on the rotating QC committee for this order. Select an assigned committee reviewer below to record her decision.
+          {t("notOnQcRotationNotice")}
         </div>
       )}
 
       {eligibleReviewers.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-2 type-scale-xs">
-          <span className="font-bold">Rotating QC Reviewer:</span>
+          <span className="font-bold">{t("rotatingQcReviewer")}</span>
           <select
-            aria-label="Rotating QC Reviewer"
+            aria-label={t("rotatingQcReviewer")}
             value={activeReviewerId}
             onChange={(e) => setSelectedReviewerId(e.target.value)}
             className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] px-2 py-1"
           >
             {eligibleReviewers.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name}{rotationIds.includes(m.id) ? " (On rotation)" : ""}
+                {tData(m.name)}{rotationIds.includes(m.id) ? ` (${t("onRotation")})` : ""}
               </option>
             ))}
           </select>
@@ -290,20 +303,20 @@ export function SideBySideQCQueue({
       )}
 
       {eligible.length === 0 ? (
-        <div className="type-scale-sm text-[var(--text-secondary)]">No active assignments to inspect yet.</div>
+        <div className="type-scale-sm text-[var(--text-secondary)]">{t("noActiveAssignmentsQc")}</div>
       ) : (
         <div className="space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2.5 type-scale-xs">
-              <div className="font-bold mb-1">Agreed Reference Rubric</div>
+              <div className="font-bold mb-1">{t("agreedReferenceRubric")}</div>
               {(rubric?.criteria || []).map((c, idx) => (
                 <div key={idx} className="text-[var(--text-secondary)]">
-                  • <strong>{c.criterion}:</strong> {c.target}
+                  • <strong>{tData(c.criterion)}:</strong> {tData(c.target)}
                 </div>
               ))}
             </div>
             <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2.5">
-              <div className="type-scale-xs mb-1">Flag / Escalate Note</div>
+              <div className="type-scale-xs mb-1">{t("flagEscalateNote")}</div>
               <Input value={flagReason} onChange={(e) => setFlagReason(e.target.value)} />
             </div>
           </div>
@@ -314,14 +327,14 @@ export function SideBySideQCQueue({
               className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-neutral)] bg-[var(--bg-surface)] p-2.5 type-scale-sm"
             >
               <div>
-                <strong>{a.member_name}</strong> — {a.passed_units}/{a.assigned_units} passed
+                <strong>{tData(a.member_name)}</strong> — {a.passed_units}/{a.assigned_units}
               </div>
               <div className="flex gap-1.5">
                 <Button variant="success" onClick={() => recordDecision(a.id, "PASS", a.assigned_units - a.passed_units)}>
-                  <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> Pass
+                  <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("pass")}
                 </Button>
                 <Button variant="danger" onClick={() => recordDecision(a.id, "FLAG", 1)}>
-                  <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} /> Flag
+                  <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} /> {t("flag")}
                 </Button>
               </div>
             </div>
@@ -351,6 +364,7 @@ export function SupplierAndCounterOfferPanel({
   mvpPrice?: number | null;
   onCounterOfferSent?: () => void;
 }) {
+  const { t, tData } = useI18n();
   const [quotes, setQuotes] = useState<
     { supplier_quote_id: string; supplier_name: string; unit_price_inr: number; total_cost_inr: number; delivery_days: number }[]
   >([]);
@@ -405,13 +419,13 @@ export function SupplierAndCounterOfferPanel({
       <CardHeader className="mb-1">
         <CardTitle className="flex items-center gap-1.5">
           <Scale className="w-4 h-4" strokeWidth={1.75} />
-          <span>Supplier quotes and counter-offer</span>
+          <span>{t("supplierQuotesTitle")}</span>
         </CardTitle>
         <div className="flex gap-1.5">
-          <Button disabled={loadingQuotes || !materials.length} onClick={loadQuotes}>Compare Suppliers</Button>
+          <Button disabled={loadingQuotes || !materials.length} onClick={loadQuotes}>{t("compareSuppliers")}</Button>
           {!isOfferGood && !isInsufficient && (
             <Button variant="primary" onClick={() => loadCounterOffer(false)}>
-              Draft Counter-Offer
+              {t("draftCounterOffer")}
             </Button>
           )}
         </div>
@@ -420,26 +434,29 @@ export function SupplierAndCounterOfferPanel({
       {isOfferGood && !draftMsg && (
         <div className="rounded border border-[var(--status-success)] bg-[var(--status-success-bg)] px-3 py-2 type-scale-xs flex flex-wrap items-center justify-between gap-2">
           <span className="font-bold text-[var(--status-success)]">
-            Buyer offer ({buyerOffer != null ? `₹${buyerOffer.toFixed(2)}` : "offered"}/unit) meets or exceeds minimum viable price ({mvpPrice != null ? `₹${mvpPrice.toFixed(2)}` : "MVP"}/unit). Ready to approve price.
+            {t("buyerOfferMeetsMvp", {
+              offer: buyerOffer != null ? `₹${buyerOffer.toFixed(2)}` : t("offeredWord"),
+              mvp: mvpPrice != null ? `₹${mvpPrice.toFixed(2)}` : "MVP",
+            })}
           </span>
           <button
             type="button"
             onClick={() => loadCounterOffer(true)}
             className="text-[var(--text-secondary)] underline"
           >
-            Draft custom quote anyway
+            {t("draftCustomQuote")}
           </button>
         </div>
       )}
 
       {isInsufficient && (
         <div className="rounded border border-[var(--status-warning)] bg-[var(--status-warning-bg)] px-3 py-2 type-scale-xs text-[var(--status-warning)]">
-          Can't compute a reliable cost basis for this product yet; add catalogue pricing before drafting a counter-offer.
+          {t("insufficientPricingData")}
         </div>
       )}
 
       {rationale && !draftMsg && !isOfferGood && (
-        <div className="type-scale-xs text-[var(--text-secondary)]">{rationale}</div>
+        <div className="type-scale-xs text-[var(--text-secondary)]">{tData(rationale)}</div>
       )}
 
       {err && (
@@ -450,18 +467,18 @@ export function SupplierAndCounterOfferPanel({
 
       {loadingQuotes ? (
         <div className="type-scale-xs text-[var(--text-secondary)]" aria-busy="true">
-          Comparing supplier quotes...
+          {t("comparingQuotes")}
         </div>
       ) : quotes.length === 0 ? (
-        <div className="type-scale-xs text-[var(--text-secondary)]">{hasCompared ? "No supplier quotes are available for this material." : "Compare material costs and delivery times."}</div>
+        <div className="type-scale-xs text-[var(--text-secondary)]">{hasCompared ? t("noSupplierQuotes") : t("compareMaterialCosts")}</div>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Supplier</TableHead>
-              <TableHead>Unit Price</TableHead>
-              <TableHead>Total Cost</TableHead>
-              <TableHead>Delivery</TableHead>
+              <TableHead>{t("colSupplier")}</TableHead>
+              <TableHead>{t("colUnitPrice")}</TableHead>
+              <TableHead>{t("colTotalCost")}</TableHead>
+              <TableHead>{t("colDelivery")}</TableHead>
             </TableRow>
           </TableHeader>
           <tbody>
@@ -470,7 +487,7 @@ export function SupplierAndCounterOfferPanel({
                 <TableCell className="font-bold">{q.supplier_name}</TableCell>
                 <TableCell>₹{q.unit_price_inr}</TableCell>
                 <TableCell className="font-bold">₹{q.total_cost_inr}</TableCell>
-                <TableCell>{q.delivery_days} days</TableCell>
+                <TableCell>{t("daysCount", { count: q.delivery_days })}</TableCell>
               </TableRow>
             ))}
           </tbody>
@@ -480,19 +497,19 @@ export function SupplierAndCounterOfferPanel({
       {draftMsg && (
         <div className="space-y-2 rounded border-2 border-[#0F172A] bg-[var(--bg-surface)] p-3">
           <div className="type-scale-xs text-[var(--status-warning)]">
-            Review the wording, then copy the counter-offer for the buyer.
+            {t("reviewCounterOfferWording")}
           </div>
           <textarea
             rows={3}
-            aria-label="Counter-offer draft" value={draftMsg}
+            aria-label={t("draftCounterOffer")} value={draftMsg}
             onChange={(e) => { setDraftMsg(e.target.value); setSentNotice(null); }}
             className="w-full rounded border border-[var(--border-neutral)] p-2 type-scale-sm"
           />
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={!draftMsg.trim()} onClick={async () => {
-              try { await navigator.clipboard.writeText(draftMsg); setSentNotice("Counter-offer copied."); }
-              catch { setErr("Select the draft text and use your device’s copy command."); }
-            }}><Copy size={15}/>Copy counter-offer</Button>
+              try { await navigator.clipboard.writeText(draftMsg); setSentNotice(t("counterOfferCopied")); }
+              catch { setErr(t("selectDraftToCopy")); }
+            }}><Copy size={15}/>{t("copyCounterOffer")}</Button>
             {leaderId && orderStatus === "CONFIRMED" && (
               <Button
                 variant="approvalGate"
@@ -505,7 +522,7 @@ export function SupplierAndCounterOfferPanel({
                       method: "POST",
                       body: JSON.stringify({ leader_id: leaderId, message: draftMsg }),
                     });
-                    setSentNotice("Counter-offer sent. Waiting for buyer revised offer.");
+                    setSentNotice(t("counterOfferSentWaiting"));
                     onCounterOfferSent?.();
                   } catch (e: unknown) {
                     setErr(e instanceof Error ? e.message : "Failed to send counter-offer");
@@ -514,7 +531,7 @@ export function SupplierAndCounterOfferPanel({
                   }
                 }}
               >
-                {sendingOffer ? "Sending..." : "Send counter-offer to buyer"}
+                {sendingOffer ? t("sending") : t("sendCounterOfferBuyer")}
               </Button>
             )}
           </div>
@@ -532,6 +549,7 @@ export function BankSummaryPanel({
   shgId: string;
   leaderId: string;
 }) {
+  const { t, tData } = useI18n();
   const [summary, setSummary] = useState<{
     completed_orders: number;
     total_orders: number;
@@ -575,7 +593,10 @@ export function BankSummaryPanel({
         { method: "POST" },
       );
       setSharedStatus(
-        `Shared with ${shared.shared_with || "BANK"} (${shared.consented_member_count ?? 0} per-member ConsentEvents verified).`,
+        t("sharedWithBankNotice", {
+          target: shared.shared_with || "BANK",
+          count: shared.consented_member_count ?? 0,
+        }),
       );
       await loadSummary();
     } catch (e: unknown) {
@@ -588,12 +609,12 @@ export function BankSummaryPanel({
   return (
     <Card className="space-y-3">
       <CardHeader>
-        <CardTitle>Bank-Ready Creditworthiness Summary</CardTitle>
+        <CardTitle>{t("bankSummaryTitle")}</CardTitle>
         <div className="flex gap-2">
-          <Button onClick={loadSummary}>Preview Summary</Button>
+          <Button onClick={loadSummary}>{t("previewSummary")}</Button>
           {summary && (
             <Button variant="approvalGate" disabled={busy} onClick={grantAndShare}>
-              {busy ? "Sharing..." : "Record Per-Member Consent & Share"}
+              {busy ? t("sharing") : t("recordConsentShare")}
             </Button>
           )}
         </div>
@@ -608,24 +629,28 @@ export function BankSummaryPanel({
         <div className="space-y-2 type-scale-sm">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded border border-[var(--border-neutral)] p-2.5">
-              <div className="type-scale-xs text-[var(--text-secondary)]">Completed / Total orders</div>
+              <div className="type-scale-xs text-[var(--text-secondary)]">{t("completedTotalOrders")}</div>
               <strong>{summary.completed_orders} / {summary.total_orders}</strong>
             </div>
             <div className="rounded border border-[var(--border-neutral)] p-2.5">
-              <div className="type-scale-xs text-[var(--text-secondary)]">Group quality score</div>
+              <div className="type-scale-xs text-[var(--text-secondary)]">{t("groupQualityScore")}</div>
               <strong>{summary.group_quality_score_pct}%</strong>
             </div>
             <div className="rounded border border-[var(--border-neutral)] p-2.5">
-              <div className="type-scale-xs text-[var(--text-secondary)]">Group disbursed</div>
+              <div className="type-scale-xs text-[var(--text-secondary)]">{t("groupDisbursed")}</div>
               <strong>₹{summary.total_group_disbursed_inr.toLocaleString("en-IN")}</strong>
             </div>
           </div>
           <div className="type-scale-xs text-[var(--text-secondary)]">
-            Per-member consent: {summary.consented_member_count ?? 0} / {summary.required_member_count ?? 0} contributing members consented · {summary.privacy_guarantee}
+            {t("perMemberConsentSummary", {
+              consented: summary.consented_member_count ?? 0,
+              required: summary.required_member_count ?? 0,
+              guarantee: tData(summary.privacy_guarantee),
+            })}
           </div>
         </div>
       ) : (
-        <p className="quiet">Preview group creditworthiness history and record per-member consent before sharing with a bank.</p>
+        <p className="quiet">{t("bankSummaryHint")}</p>
       )}
     </Card>
   );

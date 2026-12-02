@@ -39,6 +39,8 @@
     color: var(--text-primary);
     font:
       14px/1.5 "IBM Plex Sans Variable",
+      "Noto Sans Kannada",
+      "Noto Sans Devanagari",
       system-ui,
       sans-serif;
     font-variant-numeric: tabular-nums;
@@ -294,6 +296,30 @@ nav a[aria-current="page"] {
   display: grid;
   place-items: center;
   border-radius: 8px;
+}
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-neutral);
+  border-radius: 9px;
+  background: #faf8f8;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.lang-switch svg {
+  width: 15px;
+  height: 15px;
+  color: var(--brand);
+}
+.lang-switch select {
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  color: inherit;
 }
 .bell {
   position: relative;

@@ -14,6 +14,7 @@ import {
   UsersRound,
   Zap,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import { initials, type Order } from "../workspace";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -38,12 +39,13 @@ export function Avatar({
 }
 
 function Identity({ thread, data }: { thread: Conversation; data: Timeline | null }) {
+  const { t, tData } = useI18n();
   return (
     <div className="comm-identity">
       <Avatar title={thread.title} />
       <div>
-        <h2>{thread.title}</h2>
-        <p>{subtitle(thread, data)}</p>
+        <h2>{tData(thread.title)}</h2>
+        <p>{subtitle(thread, data, t)}</p>
       </div>
     </div>
   );
@@ -56,6 +58,7 @@ export function Draft({
   storageKey: string;
   announcement?: boolean;
 }) {
+  const { t } = useI18n();
   const [value, setValue] = useState(() => {
     try {
       return sessionStorage.getItem(storageKey) || "";
@@ -64,23 +67,26 @@ export function Draft({
     }
   });
   const [status, setStatus] = useState("");
-  const hint = announcement ? "Announcement draft" : "Reply draft";
+  const [copied, setCopied] = useState(false);
+  const hint = announcement ? t("announcementDraft") : t("replyDraft");
   function edit(text: string) {
     setValue(text);
+    setCopied(false);
     try {
       if (text) sessionStorage.setItem(storageKey, text);
       else sessionStorage.removeItem(storageKey);
       setStatus("");
     } catch {
-      setStatus("Draft is available until you leave this view.");
+      setStatus(t("draftAvailableTab"));
     }
   }
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      setStatus("Draft copied.");
+      setCopied(true);
+      setStatus(t("draftCopied"));
     } catch {
-      setStatus("Select the draft text to copy it.");
+      setStatus(t("selectDraftToCopy"));
     }
   }
   return (
@@ -92,7 +98,7 @@ export function Draft({
         <textarea
           rows={announcement ? 5 : 1}
           aria-label={hint}
-          placeholder={announcement ? "Write an announcement draft…" : "Draft a reply…"}
+          placeholder={announcement ? t("writeAnnouncementPlaceholder") : t("draftReplyPlaceholder")}
           value={value}
           onChange={(e) => edit(e.target.value)}
         />
@@ -101,15 +107,15 @@ export function Draft({
           className="comm-copy"
           onClick={copy}
           disabled={!value.trim()}
-          aria-label="Copy draft"
-          title="Copy draft"
+          aria-label={t("copyDraft")}
+          title={t("copyDraft")}
         >
-          {status === "Draft copied." ? <Check size={17} /> : <Copy size={17} />}
+          {copied ? <Check size={17} /> : <Copy size={17} />}
         </button>
       </div>
       <small role="status">
         <LockKeyhole size={11} />
-        {status || "Private draft in this tab · No messages sent"}
+        {status || t("privateDraftNotice")}
       </small>
     </div>
   );
@@ -142,6 +148,7 @@ function Details({
   linking: boolean;
   linkError: string;
 }) {
+  const { t, tData } = useI18n();
   const [dialog, setDialog] = useState<"link" | "people" | "plan" | null>(null);
   const available = orders.filter((o) => !data?.orders.some((linked) => linked.id === o.id));
   const [chosen, setChosen] = useState("");
@@ -154,8 +161,8 @@ function Details({
         <Identity thread={thread} data={data} />
         <button
           className="comm-icon"
-          aria-label="Participant details"
-          title="Participant details"
+          aria-label={t("viewParticipants")}
+          title={t("viewParticipants")}
           disabled={!people.length}
           onClick={() => setDialog("people")}
         >
@@ -165,7 +172,7 @@ function Details({
       <section className="comm-context-section">
         <h3>
           <Box />
-          Related orders
+          {t("relatedOrders")}
         </h3>
         {linked.length ? (
           linked.map((o) => (
@@ -176,20 +183,20 @@ function Details({
               <span>
                 <strong>{o.code}</strong>
                 <small>
-                  {o.product} · {o.quantity} pcs
+                  {tData(o.product)} · {t("unitsCount", { count: o.quantity })}
                 </small>
               </span>
               <ChevronRight size={17} />
             </button>
           ))
         ) : (
-          <p>{data ? "No orders linked yet." : "Loading orders…"}</p>
+          <p>{data ? t("noOrdersYet") : t("loadingOrderDetails")}</p>
         )}
       </section>
       <section className="comm-context-section">
         <h3>
           <Zap />
-          Quick actions
+          {t("quickActions")}
         </h3>
         <button
           className="comm-action"
@@ -197,7 +204,7 @@ function Details({
           onClick={() => (linked.length === 1 ? openOrder(linked[0].id) : setDialog("plan"))}
         >
           <ListChecks />
-          Review work plan
+          {t("reviewWorkPlan")}
         </button>
         <button
           className="comm-action"
@@ -205,11 +212,11 @@ function Details({
           onClick={() => setDialog("link")}
         >
           <Link2 />
-          Link an order
+          {t("linkAnOrder")}
         </button>
         <button className="comm-action" disabled={!people.length} onClick={() => setDialog("people")}>
           <UsersRound />
-          View participants
+          {t("viewParticipants")}
         </button>
       </section>
       <Dialog
@@ -220,15 +227,15 @@ function Details({
       >
         <DialogContent>
           <DialogTitle>
-            {dialog === "people" ? "Participants" : dialog === "link" ? "Link an order" : "Choose an order"}
+            {dialog === "people" ? t("participants") : dialog === "link" ? t("linkAnOrder") : t("chooseAnOrder")}
           </DialogTitle>
-          <DialogDescription>{thread.title}</DialogDescription>
+          <DialogDescription>{tData(thread.title)}</DialogDescription>
           {dialog === "people" ? (
             <ul className="comm-people">
               {people.map((name, i) => (
                 <li key={i}>
                   <Avatar title={name} tone={i} small />
-                  {name}
+                  {tData(name)}
                 </li>
               ))}
             </ul>
@@ -241,11 +248,11 @@ function Details({
               }}
             >
               <label className="field">
-                Group order
+                {t("groupOrder")}
                 <select value={selectId || ""} onChange={(e) => setChosen(e.target.value)}>
                   {available.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.order_code} · {o.product_name || "Order"}
+                      {o.order_code} · {o.product_name ? tData(o.product_name) : t("orderFallback")}
                     </option>
                   ))}
                 </select>
@@ -256,7 +263,7 @@ function Details({
                 </p>
               )}
               <Button variant="primary" disabled={linking || !selectId}>
-                {linking ? "Linking…" : "Link order"}
+                {linking ? t("linking") : t("linkOrder")}
               </Button>
             </form>
           ) : (
@@ -284,6 +291,7 @@ export function ConversationWorkspace({
   onChange,
   back,
 }: WorkspaceProps) {
+  const { lang, t, tData } = useI18n();
   const { request, read, refresh } = inbox;
   const [data, setData] = useState<Timeline | null>(null);
   const [error, setError] = useState("");
@@ -371,7 +379,7 @@ export function ConversationWorkspace({
     <>
       <Card className="comm-thread">
         <header className="comm-thread-heading">
-          <button className="comm-back comm-icon" onClick={back} aria-label="Back to conversations">
+          <button className="comm-back comm-icon" onClick={back} aria-label={t("backToConversations")}>
             <ArrowLeft size={19} />
           </button>
           <Identity thread={thread} data={data} />
@@ -379,68 +387,71 @@ export function ConversationWorkspace({
             <DialogTrigger asChild>
               <button
                 className="comm-icon comm-info"
-                title="Conversation details"
-                aria-label="Conversation details"
+                title={t("conversationDetails")}
+                aria-label={t("conversationDetails")}
               >
                 <Info size={19} />
               </button>
             </DialogTrigger>
             <DialogContent className="comm-details-dialog">
-              <DialogTitle className="sr-only">Conversation details</DialogTitle>
-              <DialogDescription className="sr-only">Participants and related orders</DialogDescription>
+              <DialogTitle className="sr-only">{t("conversationDetails")}</DialogTitle>
+              <DialogDescription className="sr-only">{t("participantsAndOrders")}</DialogDescription>
               <Details {...details} />
             </DialogContent>
           </Dialog>
         </header>
-        <div className="comm-timeline" ref={scroll} aria-label="Conversation history">
+        <div className="comm-timeline" ref={scroll} aria-label={t("conversationHistory")}>
           {error && (
             <div className="error-box" role="alert">
-              {error} <button onClick={() => setRevision((n) => n + 1)}>Retry</button>
+              {error} <button onClick={() => setRevision((n) => n + 1)}>{t("retry")}</button>
             </div>
           )}
           {!data && !error && (
             <p className="comm-muted" role="status">
-              Loading conversation…
+              {t("loadingConversation")}
             </p>
           )}
           {data?.before && (
             <button className="comm-earlier" onClick={earlier} disabled={older}>
-              {older ? "Loading…" : "Earlier messages"}
+              {older ? t("loadingEllipsis") : t("earlierMessages")}
             </button>
           )}
           {data?.messages.map((m, i, all) => {
             const outgoing = m.direction === "outgoing";
+            const dayLabels = { today: t("today"), yesterday: t("yesterday") };
+            const curDay = day(m.created_at, lang, dayLabels);
+            const prevDay = i ? day(all[i - 1].created_at, lang, dayLabels) : null;
             return (
               <Fragment key={m.position}>
-                {(!i || day(m.created_at) !== day(all[i - 1].created_at)) && (
+                {(!i || curDay !== prevDay) && (
                   <div className="comm-day">
-                    <span>{day(m.created_at)}</span>
+                    <span>{curDay}</span>
                   </div>
                 )}
                 <div className={`comm-message ${outgoing ? "outgoing" : "incoming"}`}>
                   {!outgoing && <Avatar small title={m.sender} />}
                   <div className="comm-bubble">
-                    {!outgoing && <b>{m.sender}</b>}
-                    <p>{m.text}</p>
+                    {!outgoing && <b>{tData(m.sender)}</b>}
+                    <p>{tData(m.text)}</p>
                     {m.sample_photo && (
                       <Dialog>
                         <DialogTrigger asChild>
-                          <button className="comm-photo" aria-label="Enlarge tote seam photo">
+                          <button className="comm-photo" aria-label={t("enlargePhoto")}>
                             <img
                               src="/tote-seam-sample.webp"
-                              alt="Double stitching on the cotton tote sample"
+                              alt={t("toteSeamSample")}
                               width="680"
                               height="453"
                             />
                           </button>
                         </DialogTrigger>
                         <DialogContent>
-                          <DialogTitle>Tote seam sample</DialogTitle>
-                          <DialogDescription>Photo from the demo workshop conversation.</DialogDescription>
+                          <DialogTitle>{t("toteSeamSample")}</DialogTitle>
+                          <DialogDescription>{t("toteSeamDesc")}</DialogDescription>
                           <img
                             className="comm-full-photo"
                             src="/tote-seam-sample.webp"
-                            alt="Close-up of the double-stitched cotton seam"
+                            alt={t("toteSeamSample")}
                           />
                         </DialogContent>
                       </Dialog>
@@ -452,13 +463,13 @@ export function ConversationWorkspace({
                         onComplete={() => {
                           refresh();
                           setRevision((n) => n + 1);
-                          onChange("Buyer onboarded.");
+                          onChange(t("buyerOnboarded"));
                         }}
                       />
                     )}
-                    {m.needs_review && <small className="comm-review">Needs review</small>}
+                    {m.needs_review && <small className="comm-review">{t("needsReview")}</small>}
                     <time dateTime={m.created_at} title={new Date(m.created_at).toLocaleString()}>
-                      {time(m.created_at)}
+                      {time(m.created_at, lang)}
                     </time>
                   </div>
                 </div>
@@ -476,11 +487,12 @@ export function ConversationWorkspace({
 }
 
 export function NoThread() {
+  const { t } = useI18n();
   return (
     <Card className="comm-no-thread">
       <MessageCircle />
-      <h2>Conversation history</h2>
-      <p>Select a conversation to see messages and related orders.</p>
+      <h2>{t("conversationHistory")}</h2>
+      <p>{t("selectConversationPrompt")}</p>
     </Card>
   );
 }

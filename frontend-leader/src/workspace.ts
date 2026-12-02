@@ -124,10 +124,10 @@ export function humanize(value: string) {
   const label = value.toLowerCase().replaceAll("_", " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
-export function dateLabel(value: string | null) {
+export function dateLabel(value: string | null, locale = "en-IN", unscheduled = "Unscheduled") {
   return value
-    ? new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
-    : "Unscheduled";
+    ? new Date(value).toLocaleDateString(locale, { day: "numeric", month: "short" })
+    : unscheduled;
 }
 export function money(value: number) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 })

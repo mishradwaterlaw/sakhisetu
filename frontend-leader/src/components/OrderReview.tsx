@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronUp, IndianRupee, Minus, Package, Plus } from "lucide-react";
 import { apiFetch } from "../api";
+import { localeTag, useI18n, type TranslationKey } from "../i18n";
 import {
   dateLabel,
   humanize,
@@ -36,6 +37,8 @@ export function OrderReview({
   members?: DashboardData["members"];
   onChange: (message?: string) => void;
 }) {
+  const { lang, t, tData } = useI18n();
+  const locale = localeTag(lang);
   const [orderDetail, setDetail] = useState<OrderDetail | null>(null);
   const [pricingInfo, setPricingInfo] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
@@ -90,18 +93,35 @@ export function OrderReview({
       setBusy(false);
     }
   }
+  const fieldLabelKeys: Record<string, TranslationKey> = {
+    product: "fieldProduct",
+    quantity: "fieldQuantity",
+    offered_price: "fieldOfferedPrice",
+    due_date: "fieldDueDate",
+  };
+  const stepLabelKeys: Record<string, TranslationKey> = {
+    cut: "stepCut",
+    stitch: "stepStitch",
+    check_and_pack: "stepCheckAndPack",
+  };
+
   function displayField(field: OrderDetail["extracted_fields"][number]) {
-    if (!field.extracted_value) return "Missing";
+    if (!field.extracted_value) return t("missing");
     if (field.field_name === "product")
-      return order.product_name || field.source_span || field.extracted_value;
+      return tData(order.product_name || field.source_span || field.extracted_value);
     if (field.field_name === "offered_price" && Number.isFinite(Number(field.extracted_value)))
       return money(Number(field.extracted_value));
     if (field.field_name === "due_date" && Number.isFinite(Date.parse(field.extracted_value)))
-      return dateLabel(field.extracted_value);
+      return dateLabel(field.extracted_value, locale, t("unscheduled"));
     return field.extracted_value;
   }
-  const stages = ["Draft", "Planning", "Production", "Quality"];
-  const currentStage = stages.indexOf(stage(orderDetail?.order.status || order.status));
+  const stageKeys: { key: "Draft" | "Planning" | "Production" | "Quality"; labelKey: TranslationKey }[] = [
+    { key: "Draft", labelKey: "stageDraft" },
+    { key: "Planning", labelKey: "stagePlanning" },
+    { key: "Production", labelKey: "stageProduction" },
+    { key: "Quality", labelKey: "stageQuality" },
+  ];
+  const currentStage = stageKeys.findIndex((s) => s.key === stage(orderDetail?.order.status || order.status));
   return (
     <Card className="order-review" id="order-review" tabIndex={-1}>
       <div className="review-heading">
@@ -110,36 +130,36 @@ export function OrderReview({
         </span>
         <div>
           <h2>{order.order_code}</h2>
-          <p>{order.product_name || "Order details"}</p>
+          <p>{order.product_name ? tData(order.product_name) : t("orderDetails")}</p>
         </div>
         <StatusBadge status={order.status} />
       </div>
       <dl className="detail-stats">
         <div>
-          <dt>Quantity</dt>
-          <dd>{order.quantity} units</dd>
+          <dt>{t("colQuantity")}</dt>
+          <dd>{t("unitsCount", { count: order.quantity })}</dd>
         </div>
         <div>
-          <dt>Due date</dt>
-          <dd>{dateLabel(order.due_date)}</dd>
+          <dt>{t("colDueDate")}</dt>
+          <dd>{dateLabel(order.due_date, locale, t("unscheduled"))}</dd>
         </div>
         <div>
-          <dt>Offer per unit</dt>
+          <dt>{t("offerPerUnit")}</dt>
           <dd>
-            {order.offered_price_per_unit_inr == null ? "Pending" : money(order.offered_price_per_unit_inr)}
+            {order.offered_price_per_unit_inr == null ? t("pending") : money(order.offered_price_per_unit_inr)}
           </dd>
         </div>
       </dl>
       {currentStage >= 0 && (
-        <ol className="stage-track" aria-label="Order progress">
-          {stages.map((label, i) => (
+        <ol className="stage-track" aria-label={t("orderDetails")}>
+          {stageKeys.map((s, i) => (
             <li
-              key={label}
+              key={s.key}
               data-done={i < currentStage}
               aria-current={i === currentStage ? "step" : undefined}
             >
               <span>{i < currentStage ? <Check size={12} /> : <i />}</span>
-              {label}
+              {t(s.labelKey)}
             </li>
           ))}
         </ol>
@@ -147,25 +167,25 @@ export function OrderReview({
       {error && (
         <div className="error-box" role="alert">
           {error}
-          <Button onClick={() => refresh()}>Retry</Button>
+          <Button onClick={() => refresh()}>{t("retry")}</Button>
         </div>
       )}
       {!orderDetail && !error && (
         <p className="quiet" aria-busy="true">
-          Loading order details…
+          {t("loadingOrderDetails")}
         </p>
       )}
       {orderDetail && (
         <fieldset disabled={busy} className="space-y-4 min-w-0">
           {orderDetail.raw_input && (
             <div className="source-note">
-              <strong>Source message</strong>
-              <p>{orderDetail.raw_input}</p>
+              <strong>{t("sourceMessage")}</strong>
+              <p>{tData(orderDetail.raw_input)}</p>
             </div>
           )}
           {orderDetail.order.status === "CONFIRMED" && (
             <label className="field">
-              Agreed unit price (₹)
+              {t("agreedUnitPriceLabel")}
               <input
                 type="number"
                 min="0.01"
@@ -181,16 +201,13 @@ export function OrderReview({
           ) && (
             <div className="rounded-lg bg-[var(--brand-dark)] text-white p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="type-scale-xs uppercase text-rose-100">Next step</div>
+                <div className="type-scale-xs uppercase text-rose-100">{t("nextStep")}</div>
                 <div className="type-scale-sm mt-0.5">
-                  {orderDetail.order.status === "DRAFT" && "Confirm extracted order details to proceed."}
-                  {orderDetail.order.status === "CONFIRMED" &&
-                    "Review the cost breakdown and approve a unit price."}
-                  {orderDetail.order.status === "PRICING_APPROVED" &&
-                    "Generate a work allocation for this order."}
-                  {orderDetail.order.status === "ALLOCATION_PROPOSED" && "Approve CP-SAT task allocation."}
-                  {orderDetail.order.status === "ALLOCATION_APPROVED" &&
-                    "Allocation active. Record QC below."}
+                  {orderDetail.order.status === "DRAFT" && t("stepDraftHint")}
+                  {orderDetail.order.status === "CONFIRMED" && t("stepConfirmedHint")}
+                  {orderDetail.order.status === "PRICING_APPROVED" && t("stepPricingHint")}
+                  {orderDetail.order.status === "ALLOCATION_PROPOSED" && t("stepAllocProposedHint")}
+                  {orderDetail.order.status === "ALLOCATION_APPROVED" && t("stepAllocApprovedHint")}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -203,10 +220,10 @@ export function OrderReview({
                           method: "POST",
                           body: JSON.stringify({ leader_id: leaderId }),
                         });
-                      }, "Order confirmed.")
+                      }, t("confirmOrder"))
                     }
                   >
-                    Confirm Order
+                    {t("confirmOrder")}
                   </Button>
                 )}
                 {orderDetail.order.status === "CONFIRMED" && (
@@ -222,7 +239,7 @@ export function OrderReview({
                         })
                       }
                     >
-                      Check minimum price
+                      {t("checkMinPrice")}
                     </Button>
                     <Dialog>
                       <DialogTrigger asChild>
@@ -230,18 +247,17 @@ export function OrderReview({
                           variant="approvalGate"
                           disabled={!Number.isFinite(agreedPrice) || agreedPrice <= 0}
                         >
-                          Approve price
+                          {t("approvePrice")}
                         </Button>
                       </DialogTrigger>
                       <DialogContent>
-                        <DialogTitle>Approve unit price?</DialogTitle>
+                        <DialogTitle>{t("approvePriceTitle")}</DialogTitle>
                         <DialogDescription>
-                          Record {money(agreedPrice)} per unit for {order.order_code}, totalling{" "}
-                          {money(agreedPrice * order.quantity)} for {order.quantity} units.
+                          {money(agreedPrice)} × {order.quantity} = {money(agreedPrice * order.quantity)} ({order.order_code})
                         </DialogDescription>
                         <div className="dialog-actions">
                           <DialogClose asChild>
-                            <Button>Cancel</Button>
+                            <Button>{t("cancel")}</Button>
                           </DialogClose>
                           <DialogClose asChild>
                             <Button
@@ -255,10 +271,10 @@ export function OrderReview({
                                       agreed_price_per_unit_inr: agreedPrice,
                                     }),
                                   });
-                                }, "Pricing approved.")
+                                }, t("approvePrice"))
                               }
                             >
-                              Confirm price
+                              {t("confirmPrice")}
                             </Button>
                           </DialogClose>
                         </div>
@@ -270,7 +286,7 @@ export function OrderReview({
                   orderDetail.order.status === "NEGOTIATING") && (
                   <div className="flex flex-wrap items-end gap-2">
                     <label className="field">
-                      Buyer revised offer (₹/unit)
+                      {t("buyerRevisedOfferLabel")}
                       <input
                         type="number"
                         min={1}
@@ -291,10 +307,10 @@ export function OrderReview({
                             }),
                           });
                           setAgreedPrice(revisedBuyerOffer);
-                        }, "Buyer revised offer recorded. Ready to review price again.")
+                        }, t("recordBuyerRevisedOffer"))
                       }
                     >
-                      Record buyer revised offer
+                      {t("recordBuyerRevisedOffer")}
                     </Button>
                   </div>
                 )}
@@ -304,10 +320,10 @@ export function OrderReview({
                     onClick={() =>
                       runAction(async () => {
                         await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, { method: "POST" });
-                      }, "CP-SAT plan generated.")
+                      }, t("generateWorkPlan"))
                     }
                   >
-                    Generate work plan
+                    {t("generateWorkPlan")}
                   </Button>
                 )}
                 {orderDetail.order.status === "ALLOCATION_PROPOSED" && (
@@ -354,10 +370,10 @@ export function OrderReview({
                         });
                         setOverrides({});
                         setAddedRows([]);
-                      }, "Allocation approved.")
+                      }, t("approveAllocation"))
                     }
                   >
-                    Approve Allocation
+                    {t("approveAllocation")}
                   </Button>
                 )}
               </div>
@@ -376,12 +392,14 @@ export function OrderReview({
                 }`}
               >
                 <div className="flex justify-between type-scale-xs">
-                  <span className="uppercase">{humanize(f.field_name)}</span>
-                  <span>{Math.round(f.confidence * 100)}% confidence</span>
+                  <span className="uppercase">
+                    {fieldLabelKeys[f.field_name] ? t(fieldLabelKeys[f.field_name]) : humanize(f.field_name)}
+                  </span>
+                  <span>{t("confidencePct", { pct: Math.round(f.confidence * 100) })}</span>
                 </div>
                 <div className="type-scale-sm font-bold mt-0.5">{displayField(f)}</div>
                 <div className="type-scale-xs text-[var(--text-secondary)]">
-                  Span: "{f.source_span || "none"}"
+                  {t("spanLabel")}: "{f.source_span ? tData(f.source_span) : t("none")}"
                 </div>
               </div>
             ))}
@@ -391,24 +409,28 @@ export function OrderReview({
             <div className="rounded border border-[var(--border-neutral)] bg-[var(--bg-surface-muted)] p-2.5 type-scale-xs space-y-1">
               {pricingInfo.recommendation === "INSUFFICIENT_DATA" ? (
                 <div className="font-bold text-[var(--status-warning)]">
-                  Can't compute a reliable cost basis for this product yet ({String(pricingInfo.market_trend_note || "missing catalogue data")}).
+                  {t("cannotComputeCostBasis", {
+                    note: tData(String(pricingInfo.market_trend_note || "")) || t("missingCatalogueData"),
+                  })}
                 </div>
               ) : (
                 <>
                   <div className="font-bold flex items-center gap-1">
                     <IndianRupee className="w-3.5 h-3.5" strokeWidth={1.75} />
                     <span>
-                      MVP: ₹{String(pricingInfo.minimum_viable_price_per_unit_inr)}/unit (
-                      {String(pricingInfo.recommendation)})
+                      {t("mvpLine", {
+                        mvp: String(pricingInfo.minimum_viable_price_per_unit_inr),
+                        rec: tData(String(pricingInfo.recommendation)),
+                      })}
                     </span>
                   </div>
                   <div>
-                    Material ₹{String(pricingInfo.material_cost_per_unit_inr)} • Labour ₹
-                    {String(pricingInfo.labour_cost_per_unit_inr)} • Overhead ₹
-                    {String(pricingInfo.overhead_per_unit_inr)} • Margin ₹
+                    {t("materialLabel")} ₹{String(pricingInfo.material_cost_per_unit_inr)} • {t("labourLabel")} ₹
+                    {String(pricingInfo.labour_cost_per_unit_inr)} • {t("overheadLabel")} ₹
+                    {String(pricingInfo.overhead_per_unit_inr)} • {t("marginLabel")} ₹
                     {String(pricingInfo.margin_per_unit_inr)}
                   </div>
-                  <div className="text-[var(--status-warning)]">{String(pricingInfo.market_trend_note)}</div>
+                  <div className="text-[var(--status-warning)]">{tData(String(pricingInfo.market_trend_note))}</div>
                 </>
               )}
             </div>
@@ -427,7 +449,7 @@ export function OrderReview({
                     {
                       task: {
                         id: "all",
-                        step_name: "Order tasks",
+                        step_name: t("orderTasksFallback"),
                         required_skill: "",
                         required_tools: [] as string[],
                         total_units: orderDetail.order.quantity,
@@ -444,22 +466,24 @@ export function OrderReview({
               reqTools: string[],
             ) {
               const hasSkill = !reqSkill || (m.skills || []).includes(reqSkill);
-              const missingTools = (reqTools || []).filter((t) => !(m.tools || []).includes(t));
+              const missingTools = (reqTools || []).filter((tl) => !(m.tools || []).includes(tl));
               if (hasSkill && missingTools.length === 0) {
-                const mins = m.available_minutes_per_day ? `${m.available_minutes_per_day}m/d` : "";
-                return `${m.name} (Suggested${mins ? ` · ${mins}` : ""})`;
+                const mins = m.available_minutes_per_day
+                  ? `${m.available_minutes_per_day}${t("minutesPerDayShort")}`
+                  : "";
+                return `${tData(m.name)} (${t("suggestedLabel")}${mins ? ` · ${mins}` : ""})`;
               }
               const missing: string[] = [];
-              if (!hasSkill) missing.push(`no ${reqSkill}`);
-              if (missingTools.length) missing.push(`no ${missingTools.join(", ")}`);
-              return `${m.name} (${missing.join(", ")})`;
+              if (!hasSkill) missing.push(t("noRequirement", { item: tData(reqSkill) }));
+              if (missingTools.length) missing.push(t("noRequirement", { item: missingTools.map(tData).join(", ") }));
+              return `${tData(m.name)} (${missing.join(", ")})`;
             }
 
             return (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="type-scale-xs uppercase text-[var(--text-secondary)]">
-                    Work allocation {canEdit ? "· leader controls" : ""}
+                    {t("workAllocation")} {canEdit ? `· ${t("leaderControls")}` : ""}
                   </div>
                 </div>
                 {taskGroups.map(({ task, rows }) => {
@@ -479,10 +503,12 @@ export function OrderReview({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="type-scale-xs">
-                          <span className="font-bold uppercase">{humanize(task.step_name)}</span>
+                          <span className="font-bold uppercase">
+                            {stepLabelKeys[task.step_name] ? t(stepLabelKeys[task.step_name]) : humanize(task.step_name)}
+                          </span>
                           {(task.required_skill || (task.required_tools && task.required_tools.length > 0)) && (
                             <span className="text-[var(--text-secondary)] ml-1.5">
-                              ({[task.required_skill, ...(task.required_tools || [])].filter(Boolean).join(" · ")})
+                              ({[task.required_skill, ...(task.required_tools || [])].filter(Boolean).map(tData).join(" · ")})
                             </span>
                           )}
                         </div>
@@ -519,7 +545,7 @@ export function OrderReview({
                                 ]);
                               }}
                             >
-                              + Add member
+                              {t("addMember")}
                             </Button>
                           )}
                         </div>
@@ -567,7 +593,7 @@ export function OrderReview({
                                   ))}
                                 </select>
                               ) : (
-                                <span className="font-bold">{a.member_name}</span>
+                                <span className="font-bold">{tData(a.member_name)}</span>
                               )}
 
                               <div className="flex items-center gap-1.5">
@@ -629,7 +655,7 @@ export function OrderReview({
                                   </div>
                                 ) : (
                                   <span className="font-bold">
-                                    {a.assigned_units} / {task.total_units}u ({a.estimated_minutes}m)
+                                    {a.assigned_units} / {task.total_units}{t("unitsShort")} ({a.estimated_minutes}{t("minutesShort")})
                                   </span>
                                 )}
 
@@ -640,7 +666,7 @@ export function OrderReview({
                                   }
                                   className="inline-flex items-center gap-0.5 text-[var(--text-secondary)] underline ml-1"
                                 >
-                                  <span>{isExpanded ? "Hide reason" : "Why suggested"}</span>
+                                  <span>{isExpanded ? t("hideReason") : t("whySuggested")}</span>
                                   {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                                 </button>
                               </div>
@@ -648,15 +674,15 @@ export function OrderReview({
 
                             {isExpanded && (
                               <div className="rounded bg-[var(--bg-surface-muted)] p-2 text-[var(--text-secondary)]">
-                                {a.solver_explanation}
+                                {tData(a.solver_explanation)}
                               </div>
                             )}
 
                             {isChanged && (
                               <input
                                 type="text"
-                                placeholder="Optional note for this adjustment"
-                                aria-label={`Adjustment reason for ${a.member_name}`}
+                                placeholder={t("adjustmentNotePlaceholder")}
+                                aria-label={t("adjustmentNotePlaceholder")}
                                 value={currentOv.reason}
                                 onChange={(e) =>
                                   setOverrides((prev) => ({
@@ -743,7 +769,7 @@ export function OrderReview({
                               onClick={() => setAddedRows((prev) => prev.filter((r) => r.key !== added.key))}
                               className="ml-2 text-[var(--status-danger)] underline"
                             >
-                              Remove
+                              {t("remove")}
                             </button>
                           </div>
                         </div>
@@ -767,13 +793,13 @@ export function OrderReview({
                 ? Number(pricingInfo.minimum_viable_price_per_unit_inr)
                 : null
             }
-            onCounterOfferSent={() => refresh("Counter-offer sent to buyer.")}
+            onCounterOfferSent={() => refresh(t("counterOfferSentToast"))}
           />
 
           {(orderDetail.blockers || []).filter((b) => b.status === "OPEN").length > 0 && (
             <div className="space-y-2">
               <div className="type-scale-xs uppercase text-[var(--status-danger)] font-bold">
-                Open Blockers — Recovery Options
+                {t("openBlockersRecovery")}
               </div>
               {(orderDetail.blockers || [])
                 .filter((b) => b.status === "OPEN")
@@ -783,28 +809,31 @@ export function OrderReview({
                     className="rounded border border-[var(--status-danger)] bg-[var(--status-danger-bg)] p-2.5 type-scale-xs space-y-2"
                   >
                     <div className="font-bold">
-                      {b.reason} ({b.remaining_units} units remaining)
+                      {tData(b.reason)} ({t("unitsRemaining", { count: b.remaining_units })})
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {b.options.map((opt, idx) => (
-                        <Button
-                          key={opt.id}
-                          variant="approvalGate"
-                          onClick={() =>
-                            runAction(async () => {
-                              await apiFetch(`/api/leader/blockers/${b.id}/approve-recovery`, {
-                                method: "POST",
-                                body: JSON.stringify({
-                                  leader_id: leaderId,
-                                  recovery_option_id: opt.id,
-                                }),
-                              });
-                            }, `Recovery Option ${idx === 0 ? "A" : "B"} approved.`)
-                          }
-                        >
-                          Approve Option {idx === 0 ? "A" : "B"}: {opt.summary}
-                        </Button>
-                      ))}
+                      {b.options.map((opt, idx) => {
+                        const letter = idx === 0 ? "A" : "B";
+                        return (
+                          <Button
+                            key={opt.id}
+                            variant="approvalGate"
+                            onClick={() =>
+                              runAction(async () => {
+                                await apiFetch(`/api/leader/blockers/${b.id}/approve-recovery`, {
+                                  method: "POST",
+                                  body: JSON.stringify({
+                                    leader_id: leaderId,
+                                    recovery_option_id: opt.id,
+                                  }),
+                                });
+                              }, t("recoveryOptionApproved", { letter }))
+                            }
+                          >
+                            {t("approveOption", { letter, summary: tData(opt.summary) })}
+                          </Button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
@@ -819,7 +848,7 @@ export function OrderReview({
               qualityRotation={orderDetail.quality_rotation}
               assignments={orderDetail.assignments}
               rubric={orderDetail.rubric}
-              onRecorded={() => refresh("Quality decision recorded.")}
+              onRecorded={() => refresh(t("qualityDecisionRecorded"))}
             />
           )}
         </fieldset>

@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { CheckCircle2, UserCheck } from "lucide-react";
 import { apiFetch } from "../api";
+import { useI18n } from "../i18n";
 
 /** JanAI Café Assisted-Entry View (§3, §12): large touch targets, fewer steps, explicit consent. */
 export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: () => void }) {
+  const { t } = useI18n();
   const [memberPhone, setMemberPhone] = useState("+919800000004");
   const [intent, setIntent] = useState("BLOCKER_REPORT");
   const [notes, setNotes] = useState("");
@@ -29,7 +31,7 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
           member_consented: consented,
         }),
       });
-      setResult(`Recorded (${res.status}) • Trace ${res.trace_id}`);
+      setResult(t("recordedTrace", { status: res.status, traceId: res.trace_id }));
       setNotes("");
       onSubmitted();
     } catch (e: unknown) {
@@ -42,13 +44,13 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
       <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
         <UserCheck className="w-6 h-6 text-[var(--brand)]" />
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Assisted entry</h2>
-          <p className="text-xs text-slate-600">For members without a phone. Always confirm member consent first.</p>
+          <h2 className="text-lg font-bold text-slate-900">{t("assistedEntry")}</h2>
+          <p className="text-xs text-slate-600">{t("assistedEntryDesc")}</p>
         </div>
       </div>
 
       <div className="space-y-2">
-        <label htmlFor="cafe-phone" className="block text-sm font-bold text-slate-800">1. Member phone or ID</label>
+        <label htmlFor="cafe-phone" className="block text-sm font-bold text-slate-800">{t("cafeStep1")}</label>
         <input
           id="cafe-phone" value={memberPhone}
           onChange={(e) => setMemberPhone(e.target.value)}
@@ -57,12 +59,12 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
       </div>
 
       <div className="space-y-2">
-        <label className="block text-sm font-bold text-slate-800">2. What is the member reporting?</label>
+        <label className="block text-sm font-bold text-slate-800">{t("cafeStep2")}</label>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {[
-            { id: "NEW_ORDER", label: "New Order" },
-            { id: "BLOCKER_REPORT", label: "Problem / Blocker" },
-            { id: "FINISHED_WORK", label: "Finished Work" },
+            { id: "NEW_ORDER", label: t("intentNewOrder") },
+            { id: "BLOCKER_REPORT", label: t("intentBlocker") },
+            { id: "FINISHED_WORK", label: t("intentFinished") },
           ].map((opt) => (
             <button
               key={opt.id}
@@ -81,12 +83,12 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
       </div>
 
       <div className="space-y-2">
-        <label htmlFor="cafe-notes" className="block text-sm font-bold text-slate-800">3. Details spoken by member</label>
+        <label htmlFor="cafe-notes" className="block text-sm font-bold text-slate-800">{t("cafeStep3")}</label>
         <textarea
           id="cafe-notes" rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="e.g., Finished 15 cotton tote bags or sewing machine needle broke"
+          placeholder={t("cafeExamplePlaceholder")}
           className="w-full px-4 py-3 text-base border border-[var(--border-neutral)] rounded-lg focus:border-teal-700 outline-none"
         />
       </div>
@@ -99,7 +101,7 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
           className="w-5 h-5 mt-0.5 accent-[var(--brand)]"
         />
         <span className="text-sm font-semibold text-amber-950">
-          Member is physically present and gave explicit consent to log this entry on her behalf.
+          {t("cafeConsentLabel")}
         </span>
       </label>
 
@@ -117,7 +119,7 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
         onClick={submit}
         className="w-full py-3.5 bg-[var(--brand)] hover:bg-[var(--brand-dark)] text-[#F8FAFC] type-scale-md rounded-lg"
       >
-        {submitting ? "Submitting…" : "Submit consented entry"}
+        {submitting ? t("submitting") : t("submitConsentedEntry")}
       </button>
     </section>
   );

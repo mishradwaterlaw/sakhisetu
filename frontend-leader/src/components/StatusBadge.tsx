@@ -1,22 +1,26 @@
+import { useI18n, type TranslationKey } from "../i18n";
 import { humanize } from "../workspace";
 import { Badge } from "./ui/badge";
 
-const labels: Record<string, [string, string]> = {
-  DRAFT: ["Draft review", "amber"],
-  CONFIRMED: ["Confirmed", "sage"],
-  PRICING_APPROVED: ["Price approved", "sage"],
-  ALLOCATION_PROPOSED: ["Plan proposed", "lavender"],
-  ALLOCATION_APPROVED: ["Plan approved", "sage"],
-  IN_PRODUCTION: ["In production", "rose"],
-  QC_PENDING: ["Quality review", "lavender"],
-  QC_CLEARED: ["QC cleared", "sage"],
-  PAYOUT_PENDING: ["Group review", "amber"],
-  PAYOUT_APPROVED: ["Contest window", "lavender"],
-  DISPUTED: ["Disputed", "rose"],
-  DISBURSED: ["Disbursed", "sage"],
+const statusMeta: Record<string, [TranslationKey, string]> = {
+  DRAFT: ["statusDRAFT", "amber"],
+  CONFIRMED: ["statusCONFIRMED", "sage"],
+  PRICING_APPROVED: ["statusPRICING_APPROVED", "sage"],
+  ALLOCATION_PROPOSED: ["statusALLOCATION_PROPOSED", "lavender"],
+  ALLOCATION_APPROVED: ["statusALLOCATION_APPROVED", "sage"],
+  IN_PRODUCTION: ["statusIN_PRODUCTION", "rose"],
+  QC_PENDING: ["statusQC_PENDING", "lavender"],
+  QC_CLEARED: ["statusQC_CLEARED", "sage"],
+  PAYOUT_PENDING: ["statusPAYOUT_PENDING", "amber"],
+  PAYOUT_APPROVED: ["statusPAYOUT_APPROVED", "lavender"],
+  DISPUTED: ["statusDISPUTED", "rose"],
+  DISBURSED: ["statusDISBURSED", "sage"],
 };
 export function StatusBadge({ status }: { status: string }) {
-  const [label, tone] = labels[status] ?? [humanize(status), "neutral"];
+  const { t } = useI18n();
+  const meta = statusMeta[status];
+  const label = meta ? t(meta[0]) : humanize(status);
+  const tone = meta ? meta[1] : "neutral";
   return (
     <Badge variant="secondary" className={`status-pill ${tone}`}>
       <i aria-hidden="true" />

@@ -7,17 +7,23 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
+import { useI18n, type TranslationKey } from "../i18n";
 import { type Order } from "../workspace";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs-toast";
-import { channels, day, time, useInbox, type Notice, type Inbox } from "./conversation-data";
+import { channelKeys, day, time, useInbox, type Notice, type Inbox } from "./conversation-data";
 import { Avatar, ConversationWorkspace, Draft, NoThread } from "./ConversationWorkspace";
 import "./communications.css";
 
 const whatsapp = "whatsapp_smartphone";
-const filters = ["All", "Orders", "Tasks", "General"];
+const filters: { id: string; key: TranslationKey }[] = [
+  { id: "All", key: "filterAll" },
+  { id: "Orders", key: "filterOrders" },
+  { id: "Tasks", key: "filterTasks" },
+  { id: "General", key: "filterGeneral" },
+];
 function useSmallScreen() {
   const [small, setSmall] = useState(() => window.matchMedia("(max-width: 700px)").matches);
   useEffect(() => {
@@ -29,20 +35,27 @@ function useSmallScreen() {
   return small;
 }
 function Notices({ inbox }: { inbox: Inbox }) {
+  const { lang, t, tData } = useI18n();
   const [records, setRecords] = useState<Notice[]>([]);
-  const [state, setState] = useState("Loading notices…");
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
     inbox
       .request<{ announcements: Notice[] }>("/announcements", { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) {
           setRecords(data.announcements);
-          setState("");
+          setErr("");
+          setLoading(false);
         }
       })
-      .catch((err) => {
-        if (!controller.signal.aborted) setState(err.message);
+      .catch((e) => {
+        if (!controller.signal.aborted) {
+          setErr(e.message);
+          setLoading(false);
+        }
       });
     return () => controller.abort();
   }, [inbox.request, inbox.revision]);
@@ -50,27 +63,29 @@ function Notices({ inbox }: { inbox: Inbox }) {
     <Card className="comm-notices">
       <h2>
         <Megaphone size={20} />
-        Group announcements
+        {t("groupAnnouncements")}
       </h2>
-      {state ? (
+      {loading ? (
+        <p role="status">{t("loadingNotices")}</p>
+      ) : err ? (
         <p role="status">
-          {state} {state !== "Loading notices…" && <Button onClick={inbox.refresh}>Retry</Button>}
+          {err} <Button onClick={inbox.refresh}>{t("retry")}</Button>
         </p>
       ) : records.length ? (
         records.map((n) => (
           <article key={n.id}>
             <small>
-              {day(n.created_at)} · {time(n.created_at)} · {channels[n.channel] || n.channel}
+              {day(n.created_at, lang, { today: t("today"), yesterday: t("yesterday") })} · {time(n.created_at, lang)} · {channelKeys[n.channel] ? t(channelKeys[n.channel]) : n.channel}
             </small>
-            <h3>{n.title}</h3>
-            <p>{n.text}</p>
+            <h3>{tData(n.title)}</h3>
+            <p>{tData(n.text)}</p>
           </article>
         ))
       ) : (
         <div className="comm-empty">
           <Megaphone />
-          <h3>No group notices yet</h3>
-          <p>Your group’s payout review and approval notices will appear here.</p>
+          <h3>{t("noGroupNoticesYet")}</h3>
+          <p>{t("noGroupNoticesDesc")}</p>
         </div>
       )}
     </Card>
@@ -90,6 +105,7 @@ export function Communications({
   openOrder: (id: string) => void;
   onChange: (message: string) => void;
 }) {
+  const { lang, t, tData } = useI18n();
   const [channel, setChannel] = useState(whatsapp);
   const [other, setOther] = useState("all");
   const [filter, setFilter] = useState("All");
@@ -124,41 +140,41 @@ export function Communications({
     <div className="comm-page">
       <div className="page-heading">
         <div>
-          <h1>Communications</h1>
-          <p>Coordinate with your members across WhatsApp and voice calls.</p>
+          <h1>{t("navCommunications")}</h1>
+          <p>{t("commsSubtitle")}</p>
         </div>
       </div>
       <Tabs value={channel} onValueChange={switchChannel}>
         <div className="comm-toolbar">
-          <TabsList className="comm-tabs" aria-label="Communication channel">
+          <TabsList className="comm-tabs" aria-label={t("navCommunications")}>
             <TabsTrigger value={whatsapp}>
               <MessageCircle />
-              WhatsApp
+              {t("tabWhatsapp")}
             </TabsTrigger>
             <TabsTrigger value="basic_phone_voice">
               <Phone />
-              Voice calls
+              {t("tabVoiceCalls")}
             </TabsTrigger>
             <TabsTrigger value="announcements">
               <Megaphone />
-              Announcements
+              {t("tabAnnouncements")}
             </TabsTrigger>
             <TabsTrigger value="other">
               <SlidersHorizontal />
-              More
+              {t("tabMore")}
             </TabsTrigger>
           </TabsList>
           <Dialog>
             <DialogTrigger asChild>
               <Button variant="primary" className="comm-announcement">
                 <Megaphone size={18} />
-                <span>Draft announcement</span>
+                <span>{t("draftAnnouncement")}</span>
               </Button>
             </DialogTrigger>
             <DialogContent>
-              <DialogTitle>Draft announcement</DialogTitle>
+              <DialogTitle>{t("draftAnnouncement")}</DialogTitle>
               <DialogDescription>
-                Prepare a group update and copy it when you’re ready to share.
+                {t("draftAnnouncementDesc")}
               </DialogDescription>
               <Draft storageKey={`sakhi.announcement.${shgId}.${leaderId}`} announcement />
             </DialogContent>
@@ -173,7 +189,7 @@ export function Communications({
                 <div className="comm-list-tools">
                   {channel === "other" && (
                     <label className="field">
-                      Inbox
+                      {t("openInbox")}
                       <select
                         value={other}
                         onChange={(e) => {
@@ -181,10 +197,10 @@ export function Communications({
                           setSelected("");
                         }}
                       >
-                        <option value="all">All channels</option>
-                        <option value="janai_cafe">JanAI Café</option>
-                        <option value="leader_manual">Manual entries</option>
-                        <option value="review">Needs review</option>
+                        <option value="all">{t("filterAll")}</option>
+                        <option value="janai_cafe">{t("navCafe")}</option>
+                        <option value="leader_manual">{t("manualEntries")}</option>
+                        <option value="review">{t("needsReview")}</option>
                       </select>
                     </label>
                   )}
@@ -192,17 +208,17 @@ export function Communications({
                     <Search size={17} />
                     <input
                       type="search"
-                      aria-label="Search conversations"
+                      aria-label={t("searchConversations")}
                       maxLength={500}
-                      placeholder="Search conversations…"
+                      placeholder={t("searchConversations")}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </label>
-                  <div className="comm-filters" aria-label="Conversation topics">
+                  <div className="comm-filters" aria-label={t("conversationTopics")}>
                     {filters.map((f) => (
-                      <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                        {f}
+                      <button key={f.id} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+                        {t(f.key)}
                       </button>
                     ))}
                   </div>
@@ -210,48 +226,51 @@ export function Communications({
                 <div className="comm-rows">
                   {inbox.error && (
                     <div className="error-box" role="alert">
-                      {inbox.error} <button onClick={inbox.refresh}>Retry</button>
+                      {inbox.error} <button onClick={inbox.refresh}>{t("retry")}</button>
                     </div>
                   )}
                   {inbox.loading ? (
                     <p className="comm-muted" role="status">
-                      Loading conversations…
+                      {t("loadingWorkspace")}
                     </p>
                   ) : visible.length ? (
-                    visible.map((t, i) => (
-                      <button
-                        id={`thread-${t.id}`}
-                        className="comm-row"
-                        aria-pressed={current?.id === t.id}
-                        key={t.id}
-                        onClick={() => setSelected(t.id)}
-                      >
-                        <Avatar title={t.title} tone={i} />
-                        <span className="comm-row-content">
-                          <strong>{t.title}</strong>
-                          <small>{t.preview}</small>
-                        </span>
-                        <span className="comm-row-meta">
-                          <time>
-                            {day(t.updated_at) === "Today" ? time(t.updated_at) : day(t.updated_at)}
-                          </time>
-                          {t.unread > 0 && (
-                            <span className="comm-unread" aria-label={`${t.unread} unread`}>
-                              {t.unread}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    ))
+                    visible.map((thread, i) => {
+                      const dayStr = day(thread.updated_at, lang, { today: t("today"), yesterday: t("yesterday") });
+                      return (
+                        <button
+                          id={`thread-${thread.id}`}
+                          className="comm-row"
+                          aria-pressed={current?.id === thread.id}
+                          key={thread.id}
+                          onClick={() => setSelected(thread.id)}
+                        >
+                          <Avatar title={thread.title} tone={i} />
+                          <span className="comm-row-content">
+                            <strong>{tData(thread.title)}</strong>
+                            <small>{tData(thread.preview)}</small>
+                          </span>
+                          <span className="comm-row-meta">
+                            <time>
+                              {dayStr === t("today") ? time(thread.updated_at, lang) : dayStr}
+                            </time>
+                            {thread.unread > 0 && (
+                              <span className="comm-unread" aria-label={t("unreadLabel", { count: thread.unread })}>
+                                {thread.unread}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })
                   ) : (
                     !inbox.error && (
                       <div className="comm-empty">
                         <InboxIcon />
-                        <h3>No conversations</h3>
+                        <h3>{t("noConversations")}</h3>
                         <p>
                           {query || filter !== "All"
-                            ? "Try another search or topic."
-                            : "Incoming messages for this channel will appear here."}
+                            ? t("tryDifferentFilter")
+                            : t("selectConversationPrompt")}
                         </p>
                       </div>
                     )

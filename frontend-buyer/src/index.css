@@ -3,7 +3,7 @@
 :root {
   color: #352731;
   background: #faf8f7;
-  font-family: "IBM Plex Sans Variable", system-ui, sans-serif;
+  font-family: "IBM Plex Sans Variable", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -78,6 +78,36 @@ button {
   font-size: 13px;
   font-weight: 550;
   color: #72354c;
+}
+.buyer-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid #e5dbdf;
+  border-radius: 8px;
+  background: #faf8f8;
+  color: #352731;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lang-switch svg {
+  width: 15px;
+  height: 15px;
+  color: #922e52;
+}
+.lang-switch select {
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 .buyer-crumb {
   margin: 25px 0;

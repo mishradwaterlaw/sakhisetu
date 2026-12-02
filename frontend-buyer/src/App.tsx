@@ -5,11 +5,30 @@ import {
   ChevronRight,
   ClipboardList,
   Flag,
+  Languages,
   Package,
   Search,
   ShoppingBag,
   Truck,
 } from "lucide-react";
+import { LANGUAGES, localeTag, type BuyerTranslationKey, type Language, useI18n } from "./i18n";
+
+const statusKeys: Record<string, BuyerTranslationKey> = {
+  DRAFT: "statusDRAFT",
+  CONFIRMED: "statusCONFIRMED",
+  COUNTER_OFFER_SENT: "statusCOUNTER_OFFER_SENT",
+  NEGOTIATING: "statusNEGOTIATING",
+  PRICING_APPROVED: "statusPRICING_APPROVED",
+  ALLOCATION_PROPOSED: "statusALLOCATION_PROPOSED",
+  ALLOCATION_APPROVED: "statusALLOCATION_APPROVED",
+  IN_PRODUCTION: "statusIN_PRODUCTION",
+  QC_PENDING: "statusQC_PENDING",
+  QC_CLEARED: "statusQC_CLEARED",
+  PAYOUT_PENDING: "statusPAYOUT_PENDING",
+  PAYOUT_APPROVED: "statusPAYOUT_APPROVED",
+  DISPUTED: "statusDISPUTED",
+  DISBURSED: "statusDISBURSED",
+};
 
 interface BuyerOrderSummary {
   order_id: string;
@@ -42,6 +61,8 @@ async function read<T>(path: string, options?: RequestInit): Promise<T> {
   return data;
 }
 export default function App() {
+  const { lang, setLang, t, tData } = useI18n();
+  const locale = localeTag(lang);
   const [orders, setOrders] = useState<BuyerOrderSummary[]>([]);
   const [buyerPartyId, setBuyerPartyId] = useState("");
   const [revisedOffers, setRevisedOffers] = useState<Record<string, string>>({});
@@ -85,57 +106,73 @@ export default function App() {
             <img src="/lotus.svg" alt="" />
             <span>
               <strong>SakhiSetu</strong>
-              <small>Women · Work · Enterprise</small>
+              <small>{t("tagline")}</small>
             </span>
           </a>
-          <span className="portal-label">
-            <ShoppingBag size={16} />
-            Buyer portal
-          </span>
+          <div className="buyer-header-right">
+            <label className="lang-switch">
+              <Languages />
+              <select
+                aria-label={t("languageLabel")}
+                value={lang}
+                onChange={(e) => setLang(e.target.value as Language)}
+              >
+                {LANGUAGES.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.nativeLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="portal-label">
+              <ShoppingBag size={16} />
+              {t("buyerPortal")}
+            </span>
+          </div>
         </div>
       </header>
       <main className="buyer-frame">
         <div className="buyer-crumb">
-          Buyer workspace <ChevronRight size={13} /> <b>Orders</b>
+          {t("buyerWorkspace")} <ChevronRight size={13} /> <b>{t("orders")}</b>
         </div>
         <div className="buyer-title">
           <div>
-            <h1>Order progress</h1>
-            <p>Track your orders, delivery dates, and group quality checks.</p>
+            <h1>{t("orderProgress")}</h1>
+            <p>{t("orderProgressDesc")}</p>
           </div>
           <label className="buyer-search">
             <Search size={16} />
             <input
-              aria-label="Search orders"
+              aria-label={t("searchOrdersAria")}
               value={term}
               onChange={(e) => setTerm(e.target.value)}
-              placeholder="Find an order or group…"
+              placeholder={t("searchOrdersPlaceholder")}
             />
           </label>
         </div>
         {loading ? (
           <div className="buyer-state" aria-busy="true">
-            Loading your orders…
+            {t("loadingOrders")}
           </div>
         ) : error ? (
           <div className="buyer-state" role="alert">
             <AlertCircle />
             {error}
-            <button onClick={() => setRevision((v) => v + 1)}>Retry</button>
+            <button onClick={() => setRevision((v) => v + 1)}>{t("retry")}</button>
           </div>
         ) : (
           <>
             <div className="summary-grid">
               {[
-                { label: "Total orders", value: orders.length, icon: Package, tone: "rose" },
+                { label: t("totalOrders"), value: orders.length, icon: Package, tone: "rose" },
                 {
-                  label: "Units ordered",
+                  label: t("unitsOrdered"),
                   value: orders.reduce((sum, o) => sum + o.quantity, 0),
                   icon: Truck,
                   tone: "amber",
                 },
                 {
-                  label: "Units passed QC",
+                  label: t("unitsPassedQc"),
                   value: orders.reduce((sum, o) => sum + o.group_qc_passed_units, 0),
                   icon: CheckCheck,
                   tone: "sage",
@@ -154,16 +191,16 @@ export default function App() {
             </div>
             <h2 className="list-title">
               <ClipboardList size={20} />
-              Your orders <span>{visible.length}</span>
+              {t("yourOrders")} <span>{visible.length}</span>
             </h2>
             {visible.length === 0 ? (
               <div className="buyer-state">
                 <Package />
-                <strong>{orders.length ? "No matching orders" : "No orders yet"}</strong>
+                <strong>{orders.length ? t("noMatchingOrders") : t("noOrdersYet")}</strong>
                 <p>
                   {orders.length
-                    ? "Try another order code or group name."
-                    : "Orders placed with a group will appear here."}
+                    ? t("tryAnotherOrder")
+                    : t("ordersAppearHere")}
                 </p>
               </div>
             ) : (
@@ -179,67 +216,69 @@ export default function App() {
                       </span>
                       <div>
                         <h3>{o.order_code}</h3>
-                        <p>{o.shg_name}</p>
+                        <p>{tData(o.shg_name)}</p>
                       </div>
                       <span className="buyer-status">
-                        {o.status.charAt(0) + o.status.slice(1).toLowerCase().replaceAll("_", " ")}
+                        {statusKeys[o.status]
+                          ? t(statusKeys[o.status])
+                          : o.status.charAt(0) + o.status.slice(1).toLowerCase().replaceAll("_", " ")}
                       </span>
                     </div>
                     <dl className="facts">
                       <div>
-                        <dt>Quantity</dt>
-                        <dd>{o.quantity} units</dd>
+                        <dt>{t("quantity")}</dt>
+                        <dd>{t("unitsLabel", { count: o.quantity })}</dd>
                       </div>
                       <div>
-                        <dt>Agreed unit price</dt>
+                        <dt>{t("agreedUnitPrice")}</dt>
                         <dd>
                           {o.agreed_price_per_unit_inr == null
-                            ? "Pending"
+                            ? t("pending")
                             : "₹" + o.agreed_price_per_unit_inr.toLocaleString("en-IN")}
                         </dd>
                       </div>
                       <div>
-                        <dt>Due date</dt>
+                        <dt>{t("dueDate")}</dt>
                         <dd>
                           {o.due_date
-                            ? new Date(o.due_date).toLocaleDateString("en-IN", {
+                            ? new Date(o.due_date).toLocaleDateString(locale, {
                                 day: "numeric",
                                 month: "short",
                                 year: "numeric",
                               })
-                            : "Unscheduled"}
+                            : t("unscheduled")}
                         </dd>
                       </div>
                     </dl>
                     <div className="progress-header">
-                      <span>Milestone progress</span>
+                      <span>{t("milestoneProgress")}</span>
                       <strong>
-                        {o.completed_tasks} of {o.total_tasks} stages
+                        {t("stagesProgress", { done: o.completed_tasks, total: o.total_tasks })}
                       </strong>
                     </div>
-                    <progress value={pct} max="100" aria-label="Milestone completion">
+                    <progress value={pct} max="100" aria-label={t("milestoneProgress")}>
                       {pct}%
                     </progress>
                     <div className="quality-row">
                       <span>
                         <CheckCheck />
-                        {o.group_qc_passed_units} units passed
+                        {t("unitsPassed", { count: o.group_qc_passed_units })}
                       </span>
                       <span>
                         <Flag />
-                        {o.group_qc_flagged_units} units flagged
+                        {t("unitsFlagged", { count: o.group_qc_flagged_units })}
                       </span>
                       {Boolean(o.rubric_disagreement_risk) && (
                         <span>
                           <AlertCircle />
-                          Quality criteria under review
+                          {t("qualityCriteriaReview")}
                         </span>
                       )}
                     </div>
                     {o.pricing_breakdown && o.pricing_breakdown.recommendation !== "INSUFFICIENT_DATA" && (
                       <div style={{ marginTop: "0.75rem", padding: "0.65rem 0.85rem", borderRadius: "8px", background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "0.82rem" }}>
-                        <strong>Transparent Cost Breakdown (MVP ₹{o.pricing_breakdown.minimum_viable_price_per_unit_inr}/unit):</strong>{" "}
-                        Material ₹{o.pricing_breakdown.material_cost_inr} · Labour ₹{o.pricing_breakdown.labour_cost_inr} · Overhead ₹{o.pricing_breakdown.overhead_inr} · SHG Margin ₹{o.pricing_breakdown.margin_inr}
+                        <strong>{t("transparentBreakdown", { mvp: o.pricing_breakdown.minimum_viable_price_per_unit_inr })}</strong>{" "}
+                        {t("material")} ₹{o.pricing_breakdown.material_cost_inr} · {t("labour")} ₹{o.pricing_breakdown.labour_cost_inr} · {t("overhead")} ₹{o.pricing_breakdown.overhead_inr} · {t("shgMargin")} ₹{o.pricing_breakdown.margin_inr}
                       </div>
                     )}
                     {(o.status === "COUNTER_OFFER_SENT" || o.status === "NEGOTIATING") && (
@@ -258,12 +297,12 @@ export default function App() {
                               },
                               body: JSON.stringify({ offered_price_per_unit_inr: priceVal }),
                             });
-                            setOfferMsg((prev) => ({ ...prev, [o.order_id]: "Revised offer submitted." }));
+                            setOfferMsg((prev) => ({ ...prev, [o.order_id]: t("revisedOfferSubmitted") }));
                             setRevision((v) => v + 1);
                           } catch (err: unknown) {
                             setOfferMsg((prev) => ({
                               ...prev,
-                              [o.order_id]: err instanceof Error ? err.message : "Failed to submit offer.",
+                              [o.order_id]: err instanceof Error ? err.message : t("revisedOfferFailed"),
                             }));
                           }
                         }}
@@ -272,14 +311,14 @@ export default function App() {
                           type="number"
                           min={1}
                           step="0.5"
-                          placeholder="Revised offer (₹/unit)"
-                          aria-label={`Revised offer for ${o.order_code}`}
+                          placeholder={t("revisedOfferPlaceholder")}
+                          aria-label={`${t("revisedOfferPlaceholder")} ${o.order_code}`}
                           value={revisedOffers[o.order_id] ?? ""}
                           onChange={(e) => setRevisedOffers((prev) => ({ ...prev, [o.order_id]: e.target.value }))}
                           style={{ padding: "0.4rem 0.6rem", border: "1px solid #cbd5e1", borderRadius: "6px", width: "165px" }}
                         />
                         <button type="submit" style={{ padding: "0.4rem 0.85rem", borderRadius: "6px", background: "#7c2d48", color: "#fff", border: "none", fontWeight: 600, cursor: "pointer" }}>
-                          Submit revised offer
+                          {t("submitRevisedOffer")}
                         </button>
                         {offerMsg[o.order_id] && <span style={{ fontSize: "0.82rem" }}>{offerMsg[o.order_id]}</span>}
                       </form>

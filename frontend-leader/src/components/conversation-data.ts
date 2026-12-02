@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api";
+import { localeTag, type Language, type TranslationKey } from "../i18n";
 
 export type Conversation = {
   id: string;
@@ -34,11 +35,11 @@ export type Timeline = {
   orders: { id: string; code: string; product: string; quantity: number; status: string }[];
 };
 export type Notice = { id: string; title: string; text: string; channel: string; created_at: string };
-export const channels: Record<string, string> = {
-  whatsapp_smartphone: "WhatsApp",
-  basic_phone_voice: "Voice calls",
-  janai_cafe: "JanAI Café",
-  leader_manual: "Manual entry",
+export const channelKeys: Record<string, TranslationKey> = {
+  whatsapp_smartphone: "channelWhatsapp",
+  basic_phone_voice: "channelVoice",
+  janai_cafe: "channelCafe",
+  leader_manual: "channelManual",
 };
 
 export function useInbox(shgId: string, leaderId: string, query: string) {
@@ -105,28 +106,38 @@ export function useInbox(shgId: string, leaderId: string, query: string) {
 }
 export type Inbox = ReturnType<typeof useInbox>;
 
-const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
-const date = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
-export const time = (stamp: string) => clock.format(new Date(stamp));
-export function day(stamp: string) {
+export const time = (stamp: string, lang: Language = "en") =>
+  new Intl.DateTimeFormat(localeTag(lang), { hour: "numeric", minute: "2-digit" }).format(new Date(stamp));
+
+export function day(
+  stamp: string,
+  lang: Language = "en",
+  labels: { today: string; yesterday: string } = { today: "Today", yesterday: "Yesterday" },
+) {
   const d = new Date(stamp),
     today = new Date();
-  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === today.toDateString()) return labels.today;
   today.setDate(today.getDate() - 1);
-  return d.toDateString() === today.toDateString()
-    ? "Yesterday"
-    : date.format(d) + (d.getFullYear() !== today.getFullYear() ? ` ${d.getFullYear()}` : "");
+  if (d.toDateString() === today.toDateString()) return labels.yesterday;
+  const dateFmt = new Intl.DateTimeFormat(localeTag(lang), { day: "numeric", month: "short" });
+  return dateFmt.format(d) + (d.getFullYear() !== today.getFullYear() ? ` ${d.getFullYear()}` : "");
 }
-export function subtitle(thread: Conversation, timeline?: Timeline | null) {
+
+export function subtitle(
+  thread: Conversation,
+  timeline: Timeline | null | undefined,
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+) {
   if (thread.kind === "workspace") {
     const count = timeline?.participants.length;
-    return [count === undefined ? "Group conversation" : `${count} members`, thread.is_demo && "Demo"]
+    return [count === undefined ? t("groupConversation") : t("membersCount", { count }), thread.is_demo && t("demoTag")]
       .filter(Boolean)
       .join(" · ");
   }
   const who =
     thread.kind === "unknown"
-      ? "Unverified contact"
+      ? t("unverifiedContact")
       : thread.kind.charAt(0).toUpperCase() + thread.kind.slice(1);
-  return `${who} · ${channels[thread.channel] || "Conversation"}`;
+  const channelLabel = channelKeys[thread.channel] ? t(channelKeys[thread.channel]) : t("conversationTag");
+  return `${who} · ${channelLabel}`;
 }

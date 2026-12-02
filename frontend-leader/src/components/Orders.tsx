@@ -11,6 +11,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
+import { localeTag, useI18n, type TranslationKey } from "../i18n";
 import { dateLabel, filters, stage, type DashboardData, type Order, type OrderFilter } from "../workspace";
 import { StatusBadge } from "./StatusBadge";
 import { Button } from "./ui/button";
@@ -18,6 +19,14 @@ import { Card } from "./ui/card";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
 import { OrderReview } from "./OrderReview";
 import { Metric } from "./Metric";
+
+const filterLabelKeys: Record<OrderFilter, TranslationKey> = {
+  "All orders": "filterAllOrders",
+  Draft: "filterDraft",
+  Planning: "filterPlanning",
+  Production: "filterProduction",
+  Quality: "filterQuality",
+};
 
 export function OrdersTable({
   orders,
@@ -28,16 +37,18 @@ export function OrdersTable({
   selectOrder: (order: Order) => void;
   selected?: string;
 }) {
+  const { lang, t, tData } = useI18n();
+  const locale = localeTag(lang);
   return (
     <Table className="orders-table">
       <TableHeader>
         <TableRow>
-          <TableHead>Order</TableHead>
-          <TableHead>Quantity</TableHead>
-          <TableHead>Due date</TableHead>
-          <TableHead>Status</TableHead>
+          <TableHead>{t("colOrder")}</TableHead>
+          <TableHead>{t("colQuantity")}</TableHead>
+          <TableHead>{t("colDueDate")}</TableHead>
+          <TableHead>{t("colStatus")}</TableHead>
           <TableHead>
-            <span className="sr-only">Details</span>
+            <span className="sr-only">{t("orderDetails")}</span>
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -57,12 +68,12 @@ export function OrdersTable({
                 </span>
                 <span>
                   <b>{order.order_code}</b>
-                  <small>{order.product_name || order.buyer_name || "Production order"}</small>
+                  <small>{tData(order.product_name) || tData(order.buyer_name) || t("productionOrder")}</small>
                 </span>
               </button>
             </TableCell>
-            <TableCell>{order.quantity} units</TableCell>
-            <TableCell>{dateLabel(order.due_date)}</TableCell>
+            <TableCell>{t("unitsCount", { count: order.quantity })}</TableCell>
+            <TableCell>{dateLabel(order.due_date, locale, t("unscheduled"))}</TableCell>
             <TableCell>
               <StatusBadge status={order.status} />
             </TableCell>
@@ -94,6 +105,7 @@ export function Orders({
   busy: boolean;
   onChange: (message?: string) => void;
 }) {
+  const { t } = useI18n();
   const [filter, setFilter] = useState<OrderFilter>("All orders");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
@@ -115,42 +127,42 @@ export function Orders({
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <h1>Orders</h1>
-          <p>Track customer orders from intake through quality review.</p>
+          <h1>{t("navOrders")}</h1>
+          <p>{t("ordersSubtitle")}</p>
         </div>
         <Button variant="primary" onClick={create}>
           <Plus size={16} />
-          Create order
+          {t("createOrder")}
         </Button>
       </div>
       <div className="metrics-grid">
         <Metric
           icon={Package}
-          label="Total orders"
+          label={t("totalOrders")}
           tone="rose"
           value={dash.orders.length}
-          detail="Across your group"
+          detail={t("acrossYourGroup")}
         />
         <Metric
           icon={Archive}
-          label="Draft review"
+          label={t("draftReviewMetric")}
           tone="amber"
           value={dash.orders.filter((o) => stage(o.status) === "Draft").length}
-          detail="Awaiting confirmation"
+          detail={t("awaitingConfirmation")}
         />
         <Metric
           icon={Factory}
-          label="In production"
+          label={t("inProductionMetric")}
           tone="sage"
           value={dash.orders.filter((o) => stage(o.status) === "Production").length}
-          detail="Work allocated"
+          detail={t("workAllocated")}
         />
         <Metric
           icon={ClipboardCheck}
-          label="Quality review"
+          label={t("qualityReviewMetric")}
           tone="lavender"
           value={dash.orders.filter((o) => o.status === "QC_PENDING").length}
-          detail="Awaiting QC clearance"
+          detail={t("awaitingQcClearance")}
         />
       </div>
       <div className="orders-split">
@@ -158,36 +170,36 @@ export function Orders({
           <div className="panel-heading">
             <h2>
               <Package />
-              Order register
+              {t("orderRegister")}
             </h2>
             <button className="text-button" onClick={simulate} disabled={busy}>
               <Sparkles />
-              Simulate buyer order
+              {t("simulateBuyerOrder")}
             </button>
           </div>
           <div className="table-tools">
             <div className="search-field">
               <Search />
               <input
-                placeholder="Search orders…"
-                aria-label="Search orders"
+                placeholder={t("searchOrdersPlaceholder")}
+                aria-label={t("searchOrdersPlaceholder")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
             <label className="select-box">
               <ListFilter />
-              <select aria-label="Sort orders" value={sort} onChange={(e) => setSort(e.target.value)}>
-                <option value="recent">Most recent</option>
-                <option value="due">Due date</option>
+              <select aria-label={t("colDueDate")} value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="recent">{t("mostRecent")}</option>
+                <option value="due">{t("dueDate")}</option>
               </select>
               <ChevronDown />
             </label>
           </div>
-          <div className="filter-row" aria-label="Filter orders">
+          <div className="filter-row" aria-label={t("filterAllOrders")}>
             {filters.map((item) => (
               <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>
-                {item}
+                {t(filterLabelKeys[item])}
               </button>
             ))}
           </div>
@@ -196,8 +208,8 @@ export function Orders({
           ) : (
             <div className="empty">
               <Package />
-              <h3>No matching orders</h3>
-              <p>Try a different filter or create an order.</p>
+              <h3>{t("noMatchingOrders")}</h3>
+              <p>{t("tryDifferentFilter")}</p>
             </div>
           )}
         </Card>
