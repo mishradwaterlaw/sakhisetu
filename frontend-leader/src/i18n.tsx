@@ -114,6 +114,7 @@ const en = {
   statusPAYOUT_PENDING: "Group review",
   statusPAYOUT_APPROVED: "Contest window",
   statusDISPUTED: "Disputed",
+  statusDECLINED: "Declined",
   statusDISBURSED: "Disbursed",
 
   // Order Review
@@ -411,6 +412,12 @@ const en = {
   newMemberForAria: "New member for {step}",
   sentCounterOfferLabel: "Sent counter-offer",
   flagReasonRequired: "Please enter a reason for flagging.",
+  declineOrder: "Decline order",
+  declineOrderTitle: "Decline this order?",
+  declineOrderDesc: "The order will be marked as declined and will not enter production.",
+  confirmDecline: "Decline order",
+  acceptOrder: "Accept order",
+  stepAcceptOrderHint: "Price is fixed. Accept the order to proceed to work planning.",
 };
 
 export type TranslationKey = keyof typeof en;
@@ -514,6 +521,7 @@ const kn: Record<TranslationKey, string> = {
   statusPAYOUT_PENDING: "ಗುಂಪಿನ ಪರಿಶೀಲನೆ",
   statusPAYOUT_APPROVED: "ಆಕ್ಷೇಪಣೆ ಅವಧಿ",
   statusDISPUTED: "ವಿವಾದಿತ",
+  statusDECLINED: "ನಿರಾಕರಿಸಲಾಗಿದೆ",
   statusDISBURSED: "ಪಾವತಿಸಲಾಗಿದೆ",
 
   orderDetails: "ಆರ್ಡರ್ ವಿವರಗಳು",
@@ -802,6 +810,12 @@ const kn: Record<TranslationKey, string> = {
   newMemberForAria: "{step} ಗಾಗಿ ಹೊಸ ಸದಸ್ಯರು",
   sentCounterOfferLabel: "ಕಳುಹಿಸಿದ ಪ್ರತಿ-ಪ್ರಸ್ತಾವನೆ",
   flagReasonRequired: "ದಯವಿಟ್ಟು ಗುರುತಿಸಲು ಕಾರಣವನ್ನು ನಮೂದಿಸಿ.",
+  declineOrder: "ಆರ್ಡರ್ ನಿರಾಕರಿಸಿ",
+  declineOrderTitle: "ಈ ಆರ್ಡರ್ ಅನ್ನು ನಿರಾಕರಿಸುವುದೇ?",
+  declineOrderDesc: "ಆರ್ಡರ್ ಅನ್ನು ನಿರಾಕರಿಸಲಾಗಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗುತ್ತದೆ ಮತ್ತು ಉತ್ಪಾದನೆಗೆ ಹೋಗುವುದಿಲ್ಲ.",
+  confirmDecline: "ಆರ್ಡರ್ ನಿರಾಕರಿಸಿ",
+  acceptOrder: "ಆರ್ಡರ್ ಸ್ವೀಕರಿಸಿ",
+  stepAcceptOrderHint: "ಬೆಲೆ ನಿಗದಿಯಾಗಿದೆ. ಕೆಲಸದ ಯೋಜನೆಗೆ ಮುಂದುವರಿಯಲು ಆರ್ಡರ್ ಸ್ವೀಕರಿಸಿ.",
 };
 
 const hi: Record<TranslationKey, string> = {
@@ -903,6 +917,7 @@ const hi: Record<TranslationKey, string> = {
   statusPAYOUT_PENDING: "समूह समीक्षा",
   statusPAYOUT_APPROVED: "आपत्ति अवधि",
   statusDISPUTED: "विवादित",
+  statusDECLINED: "अस्वीकृत",
   statusDISBURSED: "भुगतान किया गया",
 
   orderDetails: "ऑर्डर विवरण",
@@ -1191,6 +1206,12 @@ const hi: Record<TranslationKey, string> = {
   newMemberForAria: "{step} के लिए नया सदस्य",
   sentCounterOfferLabel: "भेजा गया जवाबी प्रस्ताव",
   flagReasonRequired: "कृपया फ्लैग करने का कारण दर्ज करें।",
+  declineOrder: "ऑर्डर अस्वीकार करें",
+  declineOrderTitle: "क्या यह ऑर्डर अस्वीकार करें?",
+  declineOrderDesc: "ऑर्डर को अस्वीकृत के रूप में चिह्नित किया जाएगा और यह उत्पादन में नहीं जाएगा।",
+  confirmDecline: "ऑर्डर अस्वीकार करें",
+  acceptOrder: "ऑर्डर स्वीकार करें",
+  stepAcceptOrderHint: "मूल्य तय हो गया है। कार्य योजना के लिए ऑर्डर स्वीकार करें।",
 };
 
 const dictionaries: Record<Language, Record<TranslationKey, string>> = { en, kn, hi };

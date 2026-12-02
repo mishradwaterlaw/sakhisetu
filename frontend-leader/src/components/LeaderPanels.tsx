@@ -622,8 +622,8 @@ export function SupplierAndCounterOfferPanel({
         </CardTitle>
         <div className="flex gap-1.5">
           <Button disabled={loadingQuotes || !materials.length} onClick={loadQuotes}>{t("compareSuppliers")}</Button>
-          {!isCounterOfferSent && !isOfferGood && !isInsufficient && (
-            <Button variant="primary" onClick={() => loadCounterOffer(false)}>
+          {!isCounterOfferSent && !isInsufficient && (
+            <Button variant={isOfferGood ? "outline" : "primary"} onClick={() => loadCounterOffer(isOfferGood)}>
               {t("draftCounterOffer")}
             </Button>
           )}
@@ -719,7 +719,7 @@ export function SupplierAndCounterOfferPanel({
               try { await navigator.clipboard.writeText(draftMsg); setSentNotice(t("counterOfferCopied")); }
               catch { setErr(t("selectDraftToCopy")); }
             }}><Copy size={15}/>{t("copyCounterOffer")}</Button>
-            {leaderId && orderStatus === "CONFIRMED" && (
+            {leaderId && (orderStatus === "DRAFT" || orderStatus === "CONFIRMED" || orderStatus === "NEGOTIATING") && (
               <Button
                 variant="approvalGate"
                 disabled={sendingOffer || !draftMsg.trim()}

@@ -63,6 +63,7 @@ const en = {
   statusPAYOUT_PENDING: "Group review",
   statusPAYOUT_APPROVED: "Contest window",
   statusDISPUTED: "Disputed",
+  statusDECLINED: "Declined",
   statusDISBURSED: "Disbursed",
 };
 
@@ -121,6 +122,7 @@ const kn: Record<BuyerTranslationKey, string> = {
   statusPAYOUT_PENDING: "ಗುಂಪಿನ ಪರಿಶೀಲನೆ",
   statusPAYOUT_APPROVED: "ಆಕ್ಷೇಪಣೆ ಅವಧಿ",
   statusDISPUTED: "ವಿವಾದಿತ",
+  statusDECLINED: "ನಿರಾಕರಿಸಲಾಗಿದೆ",
   statusDISBURSED: "ಪಾವತಿಸಲಾಗಿದೆ",
 };
 
@@ -177,6 +179,7 @@ const hi: Record<BuyerTranslationKey, string> = {
   statusPAYOUT_PENDING: "समूह समीक्षा",
   statusPAYOUT_APPROVED: "आपत्ति अवधि",
   statusDISPUTED: "विवादित",
+  statusDECLINED: "अस्वीकृत",
   statusDISBURSED: "भुगतान किया गया",
 };
 

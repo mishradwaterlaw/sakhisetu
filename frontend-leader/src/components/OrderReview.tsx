@@ -184,208 +184,260 @@ export function OrderReview({
               <p>{tData(orderDetail.raw_input)}</p>
             </div>
           )}
-          {orderDetail.order.status === "CONFIRMED" && (
-            <label className="field">
-              {t("agreedUnitPriceLabel")}
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={agreedPrice || ""}
-                onChange={(event) => setAgreedPrice(Number(event.target.value))}
-              />
-            </label>
-          )}
-          {/* Approval-Gate Dominant Action Container (DESIGN.md §7) */}
-          {[
-            "DRAFT",
-            "CONFIRMED",
-            "COUNTER_OFFER_SENT",
-            "NEGOTIATING",
-            "PRICING_APPROVED",
-            "ALLOCATION_PROPOSED",
-            "ALLOCATION_APPROVED",
-          ].includes(orderDetail.order.status) && (
-            <div className="rounded-lg bg-[var(--brand-dark)] text-white p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="type-scale-xs uppercase text-rose-100">{t("nextStep")}</div>
-                <div className="type-scale-sm mt-0.5">
-                  {orderDetail.order.status === "DRAFT" && t("stepDraftHint")}
-                  {orderDetail.order.status === "CONFIRMED" && t("stepConfirmedHint")}
-                  {orderDetail.order.status === "COUNTER_OFFER_SENT" && t("stepCounterOfferHint")}
-                  {orderDetail.order.status === "NEGOTIATING" && t("stepNegotiatingHint")}
-                  {orderDetail.order.status === "PRICING_APPROVED" && t("stepPricingHint")}
-                  {orderDetail.order.status === "ALLOCATION_PROPOSED" && t("stepAllocProposedHint")}
-                  {orderDetail.order.status === "ALLOCATION_APPROVED" && t("stepAllocApprovedHint")}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {orderDetail.order.status === "ALLOCATION_APPROVED" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() => {
-                      const el = document.getElementById("qc-queue");
-                      el?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      el?.focus();
-                    }}
-                  >
-                    {t("goToQc")}
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </Button>
+          {(() => {
+            const needsPriceApproval =
+              orderDetail.order.status === "DRAFT" ||
+              (orderDetail.order.status === "CONFIRMED" &&
+                orderDetail.order.agreed_price_per_unit_inr == null);
+            const canDecline = [
+              "DRAFT",
+              "CONFIRMED",
+              "COUNTER_OFFER_SENT",
+              "NEGOTIATING",
+              "PRICING_APPROVED",
+            ].includes(orderDetail.order.status);
+
+            return (
+              <>
+                {needsPriceApproval && (
+                  <label className="field">
+                    {t("agreedUnitPriceLabel")}
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={agreedPrice || ""}
+                      onChange={(event) => setAgreedPrice(Number(event.target.value))}
+                    />
+                  </label>
                 )}
-                {orderDetail.order.status === "DRAFT" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() =>
-                      runAction(async () => {
-                        await apiFetch(`/api/leader/orders/${orderDetail.order.id}/confirm`, {
-                          method: "POST",
-                          body: JSON.stringify({ leader_id: leaderId }),
-                        });
-                      }, t("confirmOrder"))
-                    }
-                  >
-                    {t("confirmOrder")}
-                  </Button>
-                )}
-                {orderDetail.order.status === "CONFIRMED" && (
-                  <Dialog>
-                    <DialogTrigger asChild>
-                      <Button
-                        variant="approvalGate"
-                        disabled={!Number.isFinite(agreedPrice) || agreedPrice <= 0}
-                      >
-                        {t("approvePrice")}
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogTitle>{t("approvePriceTitle")}</DialogTitle>
-                      <DialogDescription>
-                        {money(agreedPrice)} × {order.quantity} = {money(agreedPrice * order.quantity)} ({order.order_code})
-                      </DialogDescription>
-                      <div className="dialog-actions">
-                        <DialogClose asChild>
-                          <Button>{t("cancel")}</Button>
-                        </DialogClose>
-                        <DialogClose asChild>
+                {/* Approval-Gate Dominant Action Container (DESIGN.md §7) */}
+                {[
+                  "DRAFT",
+                  "CONFIRMED",
+                  "COUNTER_OFFER_SENT",
+                  "NEGOTIATING",
+                  "PRICING_APPROVED",
+                  "ALLOCATION_PROPOSED",
+                  "ALLOCATION_APPROVED",
+                ].includes(orderDetail.order.status) && (
+                  <div className="rounded-lg bg-[var(--brand-dark)] text-white p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="type-scale-xs uppercase text-rose-100">{t("nextStep")}</div>
+                      <div className="type-scale-sm mt-0.5">
+                        {needsPriceApproval && t("stepConfirmedHint")}
+                        {orderDetail.order.status === "COUNTER_OFFER_SENT" && t("stepCounterOfferHint")}
+                        {orderDetail.order.status === "NEGOTIATING" && t("stepNegotiatingHint")}
+                        {orderDetail.order.status === "PRICING_APPROVED" && t("stepAcceptOrderHint")}
+                        {orderDetail.order.status === "CONFIRMED" &&
+                          orderDetail.order.agreed_price_per_unit_inr != null &&
+                          t("stepPricingHint")}
+                        {orderDetail.order.status === "ALLOCATION_PROPOSED" && t("stepAllocProposedHint")}
+                        {orderDetail.order.status === "ALLOCATION_APPROVED" && t("stepAllocApprovedHint")}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 ml-auto">
+                      {orderDetail.order.status === "ALLOCATION_APPROVED" && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() => {
+                            const el = document.getElementById("qc-queue");
+                            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            el?.focus();
+                          }}
+                        >
+                          {t("goToQc")}
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                      {needsPriceApproval && (
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <Button
+                              variant="approvalGate"
+                              disabled={!Number.isFinite(agreedPrice) || agreedPrice <= 0}
+                            >
+                              {t("approvePrice")}
+                            </Button>
+                          </DialogTrigger>
+                          <DialogContent>
+                            <DialogTitle>{t("approvePriceTitle")}</DialogTitle>
+                            <DialogDescription>
+                              {money(agreedPrice)} × {order.quantity} = {money(agreedPrice * order.quantity)} ({order.order_code})
+                            </DialogDescription>
+                            <div className="dialog-actions">
+                              <DialogClose asChild>
+                                <Button>{t("cancel")}</Button>
+                              </DialogClose>
+                              <DialogClose asChild>
+                                <Button
+                                  variant="approvalGate"
+                                  onClick={() =>
+                                    runAction(async () => {
+                                      await apiFetch(`/api/leader/orders/${order.id}/approve-pricing`, {
+                                        method: "POST",
+                                        body: JSON.stringify({
+                                          leader_id: leaderId,
+                                          agreed_price_per_unit_inr: agreedPrice,
+                                        }),
+                                      });
+                                    }, t("approvePrice"))
+                                  }
+                                >
+                                  {t("confirmPrice")}
+                                </Button>
+                              </DialogClose>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
+                      )}
+                      {orderDetail.order.status === "PRICING_APPROVED" && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() =>
+                            runAction(async () => {
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/confirm`, {
+                                method: "POST",
+                                body: JSON.stringify({ leader_id: leaderId }),
+                              });
+                            }, t("acceptOrder"))
+                          }
+                        >
+                          {t("acceptOrder")}
+                        </Button>
+                      )}
+                      {orderDetail.order.status === "CONFIRMED" &&
+                        orderDetail.order.agreed_price_per_unit_inr != null && (
                           <Button
                             variant="approvalGate"
                             onClick={() =>
                               runAction(async () => {
-                                await apiFetch(`/api/leader/orders/${order.id}/approve-pricing`, {
-                                  method: "POST",
-                                  body: JSON.stringify({
-                                    leader_id: leaderId,
-                                    agreed_price_per_unit_inr: agreedPrice,
-                                  }),
-                                });
-                              }, t("approvePrice"))
+                                await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, { method: "POST" });
+                              }, t("generateWorkPlan"))
                             }
                           >
-                            {t("confirmPrice")}
+                            {t("generateWorkPlan")}
                           </Button>
-                        </DialogClose>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-                )}
-                {(orderDetail.order.status === "COUNTER_OFFER_SENT" ||
-                  orderDetail.order.status === "NEGOTIATING") && (
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="field">
-                      {t("buyerRevisedOfferLabel")}
-                      <input
-                        type="number"
-                        min={1}
-                        step="1"
-                        value={revisedBuyerOffer || ""}
-                        onChange={(e) => setRevisedBuyerOffer(Number(e.target.value))}
-                      />
-                    </label>
-                    <Button
-                      variant="primary"
-                      disabled={!Number.isFinite(revisedBuyerOffer) || revisedBuyerOffer <= 0}
-                      onClick={() =>
-                        runAction(async () => {
-                          await apiFetch(`/api/leader/orders/${order.id}/buyer-revised-offer`, {
-                            method: "POST",
-                            body: JSON.stringify({
-                              offered_price_per_unit_inr: revisedBuyerOffer,
-                            }),
-                          });
-                          setAgreedPrice(revisedBuyerOffer);
-                        }, t("recordBuyerRevisedOffer"))
-                      }
-                    >
-                      {t("recordBuyerRevisedOffer")}
-                    </Button>
+                        )}
+                      {(orderDetail.order.status === "COUNTER_OFFER_SENT" ||
+                        orderDetail.order.status === "NEGOTIATING") && (
+                        <div className="flex flex-wrap items-end gap-2">
+                          <label className="field">
+                            {t("buyerRevisedOfferLabel")}
+                            <input
+                              type="number"
+                              min={1}
+                              step="1"
+                              value={revisedBuyerOffer || ""}
+                              onChange={(e) => setRevisedBuyerOffer(Number(e.target.value))}
+                            />
+                          </label>
+                          <Button
+                            variant="primary"
+                            disabled={!Number.isFinite(revisedBuyerOffer) || revisedBuyerOffer <= 0}
+                            onClick={() =>
+                              runAction(async () => {
+                                await apiFetch(`/api/leader/orders/${order.id}/buyer-revised-offer`, {
+                                  method: "POST",
+                                  body: JSON.stringify({
+                                    offered_price_per_unit_inr: revisedBuyerOffer,
+                                  }),
+                                });
+                                setAgreedPrice(revisedBuyerOffer);
+                              }, t("recordBuyerRevisedOffer"))
+                            }
+                          >
+                            {t("recordBuyerRevisedOffer")}
+                          </Button>
+                        </div>
+                      )}
+                      {orderDetail.order.status === "ALLOCATION_PROPOSED" && (
+                        <Button
+                          variant="approvalGate"
+                          onClick={() =>
+                            runAction(async () => {
+                              const overridesPayload = Object.entries(overrides)
+                                .map(([assignment_id, ov]) => {
+                                  const orig = orderDetail.assignments.find((x) => x.id === assignment_id);
+                                  const origMemberId =
+                                    orig?.member_id ||
+                                    members.find((m) => m.name === orig?.member_name)?.id ||
+                                    "";
+                                  if (
+                                    !orig ||
+                                    (ov.new_member_id === origMemberId && ov.assigned_units === orig.assigned_units)
+                                  ) {
+                                    return null;
+                                  }
+                                  return {
+                                    assignment_id,
+                                    new_member_id: ov.new_member_id || origMemberId,
+                                    assigned_units: ov.assigned_units,
+                                    reason: ov.reason.trim() || "Leader adjustment",
+                                  };
+                                })
+                                .filter(Boolean);
+                              const newAssignmentsPayload = addedRows
+                                .filter((r) => r.assigned_units > 0 && r.member_id)
+                                .map((r) => ({
+                                  task_id: r.task_id,
+                                  member_id: r.member_id,
+                                  assigned_units: r.assigned_units,
+                                  reason: r.reason.trim() || "Leader manual split",
+                                }));
+                              await apiFetch(`/api/leader/orders/${orderDetail.order.id}/approve-allocation`, {
+                                method: "POST",
+                                body: JSON.stringify({
+                                  leader_id: leaderId,
+                                  overrides: overridesPayload,
+                                  new_assignments: newAssignmentsPayload,
+                                }),
+                              });
+                              setOverrides({});
+                              setAddedRows([]);
+                            }, t("approveAllocation"))
+                          }
+                        >
+                          {t("approveAllocation")}
+                        </Button>
+                      )}
+                      {canDecline && (
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <Button variant="danger">{t("declineOrder")}</Button>
+                          </DialogTrigger>
+                          <DialogContent>
+                            <DialogTitle>{t("declineOrderTitle")}</DialogTitle>
+                            <DialogDescription>{t("declineOrderDesc")}</DialogDescription>
+                            <div className="dialog-actions">
+                              <DialogClose asChild>
+                                <Button>{t("cancel")}</Button>
+                              </DialogClose>
+                              <DialogClose asChild>
+                                <Button
+                                  variant="danger"
+                                  onClick={() =>
+                                    runAction(async () => {
+                                      await apiFetch(`/api/leader/orders/${orderDetail.order.id}/decline`, {
+                                        method: "POST",
+                                        body: JSON.stringify({ leader_id: leaderId }),
+                                      });
+                                    }, t("declineOrder"))
+                                  }
+                                >
+                                  {t("confirmDecline")}
+                                </Button>
+                              </DialogClose>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
+                      )}
+                    </div>
                   </div>
                 )}
-                {orderDetail.order.status === "PRICING_APPROVED" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() =>
-                      runAction(async () => {
-                        await apiFetch(`/api/leader/orders/${orderDetail.order.id}/plan`, { method: "POST" });
-                      }, t("generateWorkPlan"))
-                    }
-                  >
-                    {t("generateWorkPlan")}
-                  </Button>
-                )}
-                {orderDetail.order.status === "ALLOCATION_PROPOSED" && (
-                  <Button
-                    variant="approvalGate"
-                    onClick={() =>
-                      runAction(async () => {
-                        const overridesPayload = Object.entries(overrides)
-                          .map(([assignment_id, ov]) => {
-                            const orig = orderDetail.assignments.find((x) => x.id === assignment_id);
-                            const origMemberId =
-                              orig?.member_id ||
-                              members.find((m) => m.name === orig?.member_name)?.id ||
-                              "";
-                            if (
-                              !orig ||
-                              (ov.new_member_id === origMemberId && ov.assigned_units === orig.assigned_units)
-                            ) {
-                              return null;
-                            }
-                            return {
-                              assignment_id,
-                              new_member_id: ov.new_member_id || origMemberId,
-                              assigned_units: ov.assigned_units,
-                              reason: ov.reason.trim() || "Leader adjustment",
-                            };
-                          })
-                          .filter(Boolean);
-                        const newAssignmentsPayload = addedRows
-                          .filter((r) => r.assigned_units > 0 && r.member_id)
-                          .map((r) => ({
-                            task_id: r.task_id,
-                            member_id: r.member_id,
-                            assigned_units: r.assigned_units,
-                            reason: r.reason.trim() || "Leader manual split",
-                          }));
-                        await apiFetch(`/api/leader/orders/${orderDetail.order.id}/approve-allocation`, {
-                          method: "POST",
-                          body: JSON.stringify({
-                            leader_id: leaderId,
-                            overrides: overridesPayload,
-                            new_assignments: newAssignmentsPayload,
-                          }),
-                        });
-                        setOverrides({});
-                        setAddedRows([]);
-                      }, t("approveAllocation"))
-                    }
-                  >
-                    {t("approveAllocation")}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+              </>
+            );
+          })()}
 
           {/* Inline Extraction Values */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -868,7 +920,7 @@ export function OrderReview({
             );
           })()}
 
-          {["DRAFT", "CONFIRMED", "COUNTER_OFFER_SENT", "NEGOTIATING"].includes(orderDetail.order.status) && (
+          {["DRAFT", "COUNTER_OFFER_SENT", "NEGOTIATING"].includes(orderDetail.order.status) && (
             <SupplierAndCounterOfferPanel
               orderId={orderDetail.order.id}
               leaderId={leaderId}
@@ -930,19 +982,29 @@ export function OrderReview({
             </div>
           )}
 
-          {orderDetail.assignments.length > 0 && (
-            <SideBySideQCQueue
-              orderId={orderDetail.order.id}
-              leaderId={leaderId}
-              members={members}
-              tasks={orderDetail.tasks}
-              qualityRotation={orderDetail.quality_rotation}
-              assignments={orderDetail.assignments}
-              qcChecks={orderDetail.qc_checks}
-              rubric={orderDetail.rubric}
-              onRecorded={() => refresh(t("qualityDecisionRecorded"))}
-            />
-          )}
+          {orderDetail.assignments.length > 0 &&
+            [
+              "ALLOCATION_APPROVED",
+              "IN_PRODUCTION",
+              "QC_PENDING",
+              "QC_CLEARED",
+              "PAYOUT_PENDING",
+              "PAYOUT_APPROVED",
+              "DISPUTED",
+              "DISBURSED",
+            ].includes(orderDetail.order.status) && (
+              <SideBySideQCQueue
+                orderId={orderDetail.order.id}
+                leaderId={leaderId}
+                members={members}
+                tasks={orderDetail.tasks}
+                qualityRotation={orderDetail.quality_rotation}
+                assignments={orderDetail.assignments}
+                qcChecks={orderDetail.qc_checks}
+                rubric={orderDetail.rubric}
+                onRecorded={() => refresh(t("qualityDecisionRecorded"))}
+              />
+            )}
         </fieldset>
       )}
     </Card>

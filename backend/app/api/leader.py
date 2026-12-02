@@ -619,6 +619,31 @@ def confirm_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/orders/{order_id}/decline")
+def decline_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get_db)):
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    try:
+        approval = record_approval_and_transition(
+            db,
+            shg_id=order.shg_id,
+            entity_obj=order,
+            entity_type="order",
+            entity_id=order.id,
+            current_state=order.status,
+            target_state="DECLINED",
+            actor_type="LEADER",
+            actor_id=body.leader_id,
+            reason=body.reason or "Leader declined order",
+        )
+        db.commit()
+        return {"order_id": order.id, "status": order.status, "approval_id": approval.id}
+    except StateTransitionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/orders/{order_id}/pricing")
 def evaluate_pricing(order_id: str, db: Session = Depends(get_db)):
     order = db.get(Order, order_id)

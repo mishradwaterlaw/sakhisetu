@@ -16,6 +16,7 @@ const statusMeta: Record<string, [TranslationKey, string]> = {
   PAYOUT_PENDING: ["statusPAYOUT_PENDING", "amber"],
   PAYOUT_APPROVED: ["statusPAYOUT_APPROVED", "lavender"],
   DISPUTED: ["statusDISPUTED", "rose"],
+  DECLINED: ["statusDECLINED", "rose"],
   DISBURSED: ["statusDISBURSED", "sage"],
 };
 export function StatusBadge({ status }: { status: string }) {
