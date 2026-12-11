@@ -86,3 +86,52 @@ def call_lyzr_agent(
         raw_response=str(data.get("response") or data.get("message") or json.dumps(data)),
         total_tokens=tokens,
     )
+
+
+def call_openai_json_agent(
+    *,
+    system_prompt: str,
+    message: str,
+    session_id: str,
+) -> LyzrCallResult:
+    """Invoke OpenAI (or OpenAI-compatible) Chat Completions in JSON mode as an honest LLM fallback."""
+    settings = get_settings()
+    if not settings.openai_api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+
+    base_url = settings.openai_base_url.rstrip("/")
+    with httpx.Client(timeout=25.0) as client:
+        resp = client.post(
+            f"{base_url}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings.openai_api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": settings.openai_model,
+                "response_format": {"type": "json_object"},
+                "temperature": 0.1,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": message},
+                ],
+            },
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+    trace_id = data.get("id") or session_id
+    choices = data.get("choices") or []
+    content = choices[0]["message"]["content"] if choices else "{}"
+    usage = data.get("usage") or {}
+    tokens = int(
+        usage.get("total_tokens")
+        or (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0))
+        or 0
+    )
+    return LyzrCallResult(
+        trace_id=str(trace_id),
+        raw_response=str(content),
+        total_tokens=tokens,
+        provider="openai",
+    )

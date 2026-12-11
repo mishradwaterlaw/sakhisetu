@@ -34,6 +34,23 @@ def build_exoml_response(prompt: OutboundChoicePrompt, gather_action_url: str = 
 
 async def trigger_exotel_outbound_call(to_phone: str, exoml_url: str) -> dict:
     settings = get_settings()
+
+    if settings.voice_provider == "twilio":
+        if not (settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_voice_from):
+            return {"status": "SANDBOX_CALL_QUEUED", "to": to_phone, "exoml_url": exoml_url}
+        try:
+            url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Calls.json"
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    url,
+                    auth=(settings.twilio_account_sid, settings.twilio_auth_token),
+                    data={"From": settings.twilio_voice_from, "To": to_phone, "Url": exoml_url},
+                )
+                resp.raise_for_status()
+                return {"status": "CALL_INITIATED", "provider": "twilio", "provider_response": resp.json()}
+        except Exception as exc:
+            return {"status": "FAILED_RETRYABLE", "provider": "twilio", "error": str(exc)}
+
     if settings.voice_provider == "sandbox" or not settings.exotel_api_key:
         return {"status": "SANDBOX_CALL_QUEUED", "to": to_phone, "exoml_url": exoml_url}
 

@@ -136,16 +136,21 @@ def record_human_qc_decision(
 
     if outcome == "PASS":
         assignment.passed_units = min(assignment.assigned_units, assignment.passed_units + units_checked)
+        assignment.completed_units = max(assignment.completed_units, assignment.passed_units)
         db.flush()
         active_assignments = db.scalars(
             select(TaskAssignment).where(
                 TaskAssignment.order_id == order_id,
-                TaskAssignment.status != "OVERRIDDEN",
+                TaskAssignment.assigned_units > 0,
+                TaskAssignment.status.notin_(["OVERRIDDEN", "REASSIGNED"]),
             )
         ).all()
-        if active_assignments and all(a.passed_units >= a.assigned_units for a in active_assignments):
-            if order.status in ("ALLOCATION_APPROVED", "IN_PRODUCTION", "QC_PENDING"):
-                order.status = "QC_CLEARED"
+        if (
+            active_assignments
+            and all(a.passed_units >= a.assigned_units for a in active_assignments)
+            and order.status in ("ALLOCATION_APPROVED", "IN_PRODUCTION", "QC_PENDING")
+        ):
+            order.status = "QC_CLEARED"
 
     db.flush()
     return qc

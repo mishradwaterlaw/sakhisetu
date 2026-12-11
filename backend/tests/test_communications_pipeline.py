@@ -49,37 +49,45 @@ def _setup_proposed_order(db_session, *, code: str):
     return shg.id, leader.id, order, chosen
 
 
-def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_session):
-    shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-COMMS1")
+def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_session, monkeypatch):
+    from app.config import get_settings
 
-    approve_res = client.post(
-        f"/api/leader/orders/{order.id}/approve-allocation",
-        json={"leader_id": leader_id, "overrides": [], "new_assignments": []},
-    )
-    assert approve_res.status_code == 200
-    body = approve_res.json()
-    assert body["status"] == "ALLOCATION_APPROVED"
-    assert body["notifications_queued"] == len(chosen)
+    monkeypatch.setenv("WHATSAPP_PROVIDER", "sandbox")
+    monkeypatch.setenv("VOICE_PROVIDER", "sandbox")
+    get_settings.cache_clear()
+    try:
+        shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-COMMS1")
 
-    logs = db_session.scalars(
-        select(CommsLog).where(
-            CommsLog.shg_id == shg_id,
-            CommsLog.message_category == "ALLOCATION_ASSIGNED",
+        approve_res = client.post(
+            f"/api/leader/orders/{order.id}/approve-allocation",
+            json={"leader_id": leader_id, "overrides": [], "new_assignments": []},
         )
-    ).all()
-    assert len(logs) == len(chosen)
+        assert approve_res.status_code == 200
+        body = approve_res.json()
+        assert body["status"] == "ALLOCATION_APPROVED"
+        assert body["notifications_queued"] == len(chosen)
 
-    statuses_by_channel = {log.channel: log.delivery_status for log in logs}
-    assert statuses_by_channel["whatsapp_smartphone"] == "SANDBOX_SENT"
-    assert statuses_by_channel["basic_phone_voice"] == "SANDBOX_CALL_QUEUED"
-    assert statuses_by_channel["janai_cafe"] == "READY_FOR_CAFE_PICKUP"
+        logs = db_session.scalars(
+            select(CommsLog).where(
+                CommsLog.shg_id == shg_id,
+                CommsLog.message_category == "ALLOCATION_ASSIGNED",
+            )
+        ).all()
+        assert len(logs) == len(chosen)
 
-    # Verify ExoML endpoint serves spoken script for any CommsLog
-    sample_log = logs[0]
-    exoml_res = client.get(f"/api/webhooks/exotel/comms/{sample_log.id}")
-    assert exoml_res.status_code == 200
-    assert "<Response>" in exoml_res.text
-    assert order.order_code in exoml_res.text
+        statuses_by_channel = {log.channel: log.delivery_status for log in logs}
+        assert statuses_by_channel["whatsapp_smartphone"] == "SANDBOX_SENT"
+        assert statuses_by_channel["basic_phone_voice"] == "SANDBOX_CALL_QUEUED"
+        assert statuses_by_channel["janai_cafe"] == "READY_FOR_CAFE_PICKUP"
+
+        # Verify ExoML endpoint serves spoken script for any CommsLog
+        sample_log = logs[0]
+        exoml_res = client.get(f"/api/webhooks/exotel/comms/{sample_log.id}")
+        assert exoml_res.status_code == 200
+        assert "<Response>" in exoml_res.text
+        assert order.order_code in exoml_res.text
+    finally:
+        get_settings.cache_clear()
 
 
 def test_group_broadcast_immediate_and_scheduled(client, db_session):
@@ -166,3 +174,54 @@ def test_member_self_service_ivr_menu_and_options(client, db_session):
     )
     assert opt3.status_code == 200
     assert order.order_code in opt3.text
+
+
+def test_p0_p1_fixes_blocker_auto_create_reject_draft_and_agent_events(client, db_session):
+    shg_id, leader_id, order, chosen = _setup_proposed_order(db_session, code="ORD-FIX1")
+
+    # Approve allocation -> quality_rotation should be auto-initialized on GET /orders/{id}
+    res = client.post(
+        f"/api/leader/orders/{order.id}/approve-allocation",
+        json={"leader_id": leader_id, "overrides": [], "new_assignments": []},
+    )
+    assert res.status_code == 200
+    detail = client.get(f"/api/leader/orders/{order.id}")
+    assert detail.status_code == 200
+    assert detail.json()["quality_rotation"] is not None
+    assert len(detail.json()["quality_rotation"]["selected_member_ids"]) >= 1
+
+    # Member reports a blocker via JanAI Cafe -> auto-creates Blocker + 2 RecoveryOptions
+    member = chosen[0]
+    cafe_res = client.post(
+        "/api/webhooks/janai-cafe",
+        json={
+            "shg_id": shg_id,
+            "member_phone": member.phone_enc,
+            "intent_override": "BLOCKER_REPORT",
+            "notes_text": "Sewing machine belt snapped",
+            "member_consented": True,
+        },
+    )
+    assert cafe_res.status_code == 200
+    assert cafe_res.json()["status"] == "BLOCKER_REPORTED"
+
+    detail_after = client.get(f"/api/leader/orders/{order.id}").json()
+    open_blockers = [b for b in detail_after["blockers"] if b["status"] == "OPEN"]
+    assert len(open_blockers) >= 1
+    assert len(open_blockers[0]["options"]) == 2
+
+    # Draft reject works cleanly
+    draft = Order(shg_id=shg_id, order_code="ORD-REJ1", status="DRAFT", quantity=5)
+    db_session.add(draft)
+    db_session.commit()
+    rej = client.post(
+        f"/api/leader/orders/{draft.id}/reject",
+        json={"leader_id": leader_id, "reason": "Duplicate"},
+    )
+    assert rej.status_code == 200
+    assert rej.json()["status"] == "CANCELLED"
+
+    # Agent events endpoint returns recent traced events
+    ev_res = client.get(f"/api/leader/shgs/{shg_id}/agent-events")
+    assert ev_res.status_code == 200
+    assert len(ev_res.json()["events"]) >= 1

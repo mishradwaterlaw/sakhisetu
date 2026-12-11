@@ -18,7 +18,12 @@ from app.adapters.channels.base import (
     OutboundChoicePrompt,
     render_prompt_for_channel,
 )
-from app.adapters.lyzr.client import ExtractedOrderSchema, RouteIntentSchema, call_lyzr_agent
+from app.adapters.lyzr.client import (
+    ExtractedOrderSchema,
+    RouteIntentSchema,
+    call_lyzr_agent,
+    call_openai_json_agent,
+)
 from app.adapters.speech.bhashini import transcribe_audio_sync
 from app.config import get_settings
 from app.models.catalogue import Product, TaskTemplate, TemplateRequirement, Tool
@@ -147,6 +152,64 @@ def _extract_order_fields_structured(
                 },
             },
         }
+
+    if settings.openai_api_key:
+        try:
+            catalogue_names = ", ".join(p.name for p in products)
+            today_iso = datetime.now(timezone.utc).date().isoformat()
+            prompt = (
+                f"Today is {today_iso}. Extract order fields as JSON matching ExtractedOrderSchema "
+                f"(keys: product, quantity, offered_price, due_date; each object with value, confidence [0..1], source_span). "
+                f"For due_date.value use ISO YYYY-MM-DD (convert relative phrases like 'in 12 days' using today={today_iso}). "
+                f"Known products: [{catalogue_names}]. Input: {text}"
+            )
+            res = call_openai_json_agent(
+                system_prompt="You are SakhiSetu's structured order extractor. Return ONLY valid JSON matching ExtractedOrderSchema.",
+                message=prompt,
+                session_id=session_id,
+            )
+            parsed = ExtractedOrderSchema.model_validate_json(res.raw_response)
+            matched_product = next(
+                (p for p in products if str(parsed.product.value or "").lower() in (p.name.lower(), p.sku.lower())),
+                None,
+            )
+            due_dt = None
+            if parsed.due_date.value:
+                try:
+                    due_dt = datetime.fromisoformat(str(parsed.due_date.value)).replace(tzinfo=timezone.utc)
+                except ValueError:
+                    due_dt = None
+            return {
+                "engine": "openai",
+                "trace_id": res.trace_id,
+                "tokens": res.total_tokens,
+                "fields": {
+                    "product": {
+                        "value": matched_product.id if matched_product else None,
+                        "display": matched_product.name if matched_product else parsed.product.value,
+                        "confidence": parsed.product.confidence,
+                        "source_span": parsed.product.source_span,
+                    },
+                    "quantity": {
+                        "value": int(parsed.quantity.value) if parsed.quantity.value is not None else None,
+                        "confidence": parsed.quantity.confidence,
+                        "source_span": parsed.quantity.source_span,
+                    },
+                    "offered_price": {
+                        "value": float(parsed.offered_price.value) if parsed.offered_price.value is not None else None,
+                        "confidence": parsed.offered_price.confidence,
+                        "source_span": parsed.offered_price.source_span,
+                    },
+                    "due_date": {
+                        "value": due_dt.isoformat() if due_dt else None,
+                        "dt": due_dt,
+                        "confidence": parsed.due_date.confidence,
+                        "source_span": parsed.due_date.source_span,
+                    },
+                },
+            }
+        except Exception:
+            pass
 
     # Local deterministic fallback (honestly metered as 0 LLM tokens)
     matched_product: Product | None = None
@@ -451,6 +514,36 @@ def _run_intake(
                     intent = "UNROUTED"
                     intent_conf = 0.35
                     routing_method = "deterministic_fallback"
+            elif settings.openai_api_key:
+                try:
+                    route_result = call_openai_json_agent(
+                        system_prompt="You are SakhiSetu's intent router. Return ONLY valid JSON matching RouteIntentSchema.",
+                        message=(
+                            f"Classify the following message into one of: NEW_ORDER, BLOCKER_REPORT, "
+                            f"FINISHED_WORK, or UNROUTED. Return JSON with keys: intent, confidence (0..1), reason. "
+                            f"Message: {norm_text}"
+                        ),
+                        session_id=trace_id,
+                    )
+                    parsed_route = RouteIntentSchema.model_validate_json(route_result.raw_response)
+                    intent = parsed_route.intent
+                    intent_conf = parsed_route.confidence
+                    routing_method = "openai"
+                    if route_result.trace_id:
+                        trace_id = route_result.trace_id
+                    record_usage(
+                        db,
+                        shg_id=shg_id,
+                        resource_type="LLM_TOKENS",
+                        provider="openai",
+                        quantity=route_result.total_tokens,
+                        unit="tokens",
+                        trace_id=trace_id,
+                    )
+                except Exception:
+                    intent = "UNROUTED"
+                    intent_conf = 0.35
+                    routing_method = "deterministic_fallback"
             else:
                 intent = "UNROUTED"
                 intent_conf = 0.35
@@ -459,7 +552,11 @@ def _run_intake(
     msg.intent = intent
     msg.intent_confidence = intent_conf
     msg.routing_method = routing_method
-    route_agent_name = "LyzrRouterAgent" if routing_method == "lyzr_adk" else "DeterministicKeywordRouter"
+    route_agent_name = (
+        "LyzrRouterAgent"
+        if routing_method == "lyzr_adk"
+        else ("OpenAIRouterAgent" if routing_method == "openai" else "DeterministicKeywordRouter")
+    )
     db.flush()
 
     _log_step(
@@ -496,6 +593,49 @@ def _run_intake(
         )
 
     if intent == "BLOCKER_REPORT":
+        if member:
+            from app.models.planning import Blocker, RecoveryOption, TaskAssignment
+
+            active_ta = db.scalar(
+                select(TaskAssignment)
+                .join(Order, Order.id == TaskAssignment.order_id)
+                .where(
+                    Order.shg_id == shg_id,
+                    TaskAssignment.member_id == member.id,
+                    TaskAssignment.status.in_(["APPROVED", "IN_PROGRESS"]),
+                    TaskAssignment.assigned_units > 0,
+                )
+                .order_by(TaskAssignment.created_at.desc())
+            )
+            if active_ta:
+                remaining = max(1, active_ta.assigned_units - max(active_ta.completed_units, active_ta.passed_units))
+                blocker = Blocker(
+                    order_id=active_ta.order_id,
+                    assignment_id=active_ta.id,
+                    reported_by_member_id=member.id,
+                    reason=(norm_text or "Member reported production blocker")[:300],
+                    remaining_units=remaining,
+                    status="OPEN",
+                )
+                db.add(blocker)
+                db.flush()
+                db.add(
+                    RecoveryOption(
+                        blocker_id=blocker.id,
+                        option_type="REASSIGN_UNITS",
+                        summary=f"Reassign {remaining} remaining units to available skilled member",
+                        proposed_payload={"remaining_units": remaining, "from_member_id": member.id},
+                    )
+                )
+                db.add(
+                    RecoveryOption(
+                        blocker_id=blocker.id,
+                        option_type="EXTEND_DEADLINE",
+                        summary=f"Extend delivery window by 2 days so {member.name} can complete {remaining} units",
+                        proposed_payload={"extra_days": 2, "remaining_units": remaining},
+                    )
+                )
+                db.flush()
         return IntakeOutcome(
             trace_id=trace_id,
             inbound_message_id=msg.id,
@@ -525,12 +665,16 @@ def _run_intake(
             db,
             shg_id=shg_id,
             resource_type="LLM_TOKENS",
-            provider="lyzr",
+            provider="openai" if extract_engine == "openai" else "lyzr",
             quantity=extract_tokens,
             unit="tokens",
             trace_id=trace_id,
         )
-    extract_agent_name = "LyzrOrderExtractorAgent" if extract_engine == "lyzr_adk" else "DeterministicRegexExtractor"
+    extract_agent_name = (
+        "LyzrOrderExtractorAgent"
+        if extract_engine == "lyzr_adk"
+        else ("OpenAIOrderExtractorAgent" if extract_engine == "openai" else "DeterministicRegexExtractor")
+    )
     _log_step(
         db,
         shg_id=shg_id,

@@ -323,8 +323,8 @@ def analyze_and_draft_pricing(
     session_id: str = "pricing",
     force_draft: bool = False,
 ) -> dict:
-    """Code computes exact cost numbers; LyzrPricingAnalystAgent writes context-aware message when configured."""
-    from app.adapters.lyzr.client import PricingAnalysisSchema, call_lyzr_agent
+    """Code computes exact cost numbers; LyzrPricingAnalystAgent (or OpenAI fallback) writes context-aware message."""
+    from app.adapters.lyzr.client import PricingAnalysisSchema, call_lyzr_agent, call_openai_json_agent
     from app.config import get_settings
 
     deterministic = draft_buyer_counter_offer(
@@ -340,7 +340,9 @@ def analyze_and_draft_pricing(
         return deterministic
 
     settings = get_settings()
-    if not (settings.lyzr_api_key and settings.lyzr_pricing_agent_id):
+    use_lyzr = bool(settings.lyzr_api_key and settings.lyzr_pricing_agent_id)
+    use_openai = bool(not use_lyzr and settings.openai_api_key)
+    if not (use_lyzr or use_openai):
         return deterministic
 
     try:
@@ -352,16 +354,27 @@ def analyze_and_draft_pricing(
             f"material={breakdown.material_cost_per_unit_inr}, labour={breakdown.labour_cost_per_unit_inr}, "
             f"overhead={breakdown.overhead_per_unit_inr}, margin={breakdown.margin_per_unit_inr}, "
             f"language={leader_language}, force_draft={force_draft}. "
-            f"Return JSON matching PricingAnalysisSchema. "
+            f"Return JSON matching PricingAnalysisSchema (keys: verdict, recommended_price_inr, rationale, draft_message). "
             f"If verdict is ACCEPT and force_draft is false, set draft_message to null and explain the margin surplus in rationale. "
             f"If verdict is COUNTER_OFFER or DECLINE (or force_draft is true), write a polite, persuasive draft_message citing the exact cost breakdown."
         )
-        res = call_lyzr_agent(
-            agent_id=settings.lyzr_pricing_agent_id,
-            user_id=shg_id,
-            session_id=session_id,
-            message=prompt,
-        )
+        if use_lyzr:
+            res = call_lyzr_agent(
+                agent_id=settings.lyzr_pricing_agent_id,
+                user_id=shg_id,
+                session_id=session_id,
+                message=prompt,
+            )
+            engine_name = "lyzr_adk"
+            agent_name = "LyzrPricingAnalystAgent"
+        else:
+            res = call_openai_json_agent(
+                system_prompt="You are SakhiSetu's pricing analyst. Never invent rupee amounts. Return ONLY valid JSON matching PricingAnalysisSchema.",
+                message=prompt,
+                session_id=session_id,
+            )
+            engine_name = "openai"
+            agent_name = "OpenAIPricingAnalystAgent"
         parsed = PricingAnalysisSchema.model_validate_json(res.raw_response)
         # Code remains authoritative for the verdict & whether counter-offer is needed
         draft_msg = parsed.draft_message if (deterministic["needs_counter_offer"] or force_draft) else None
@@ -369,8 +382,8 @@ def analyze_and_draft_pricing(
             **deterministic,
             "rationale": parsed.rationale,
             "draft_message": draft_msg,
-            "engine": "lyzr_adk",
-            "agent_name": "LyzrPricingAnalystAgent",
+            "engine": engine_name,
+            "agent_name": agent_name,
             "tokens": res.total_tokens,
             "trace_id": res.trace_id,
         }

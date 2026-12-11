@@ -413,7 +413,7 @@ export function Communications({
             <DialogContent>
               <DialogTitle>{t("draftAnnouncement")}</DialogTitle>
               <DialogDescription>
-                {t("draftAnnouncementDesc")}
+                Send or schedule a group broadcast across WhatsApp, Voice calls, and JanAI Café via the Redis job queue.
               </DialogDescription>
               <BroadcastComposer
                 shgId={shgId}

@@ -1,6 +1,6 @@
 """Unified multi-channel webhook endpoints: WhatsApp (Gupshup/Karix), Exotel Voice/DTMF, JanAI Café."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -205,7 +205,9 @@ def exotel_member_self_service(body: ExotelSelfServiceIn, db: Session = Depends(
                 task = db.get(Task, a.task_id)
                 o_code = order.order_code if order else "order"
                 step = task.step_name if task else "task"
-                parts.append(f"{o_code} {step}: {a.assigned_units} units, {a.completed_units} completed")
+                parts.append(
+                    f"{o_code} {step}: {a.assigned_units} units, {max(a.completed_units, a.passed_units)} completed"
+                )
             fact = "Your current job allocations: " + "; ".join(parts) + "."
         prompt = OutboundChoicePrompt(
             fact=fact,
@@ -275,3 +277,63 @@ def exotel_member_self_service(body: ExotelSelfServiceIn, db: Session = Depends(
         language=lang,
     )
     return Response(content=build_exoml_response(prompt), media_type="application/xml")
+
+
+@router.post("/twilio/whatsapp")
+async def twilio_whatsapp_inbound(
+    request: Request,
+    shg_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Twilio WhatsApp Sandbox / Business form-encoded inbound webhook -> intake pipeline + TwiML reply."""
+    import xml.etree.ElementTree as ET
+    from sqlalchemy import select
+    from app.models.people import SHG
+
+    form = await request.form()
+    raw_from = str(form.get("From") or "").strip()
+    sender_phone = raw_from.removeprefix("whatsapp:")
+    body_text = str(form.get("Body") or "").strip()
+    msg_sid = str(form.get("MessageSid") or "") or None
+
+    resolved_shg_id = shg_id
+    if not resolved_shg_id:
+        shg = db.scalar(select(SHG))
+        if not shg:
+            raise HTTPException(status_code=404, detail="No SHG configured")
+        resolved_shg_id = shg.id
+
+    inbound = parse_whatsapp_webhook(
+        {
+            "sender_phone": sender_phone,
+            "text": body_text,
+            "message_id": msg_sid,
+        }
+    )
+    outcome = run_intake_pipeline(db, shg_id=resolved_shg_id, inbound=inbound)
+    db.commit()
+
+    reply_text = (
+        (outcome.clarification_prompt or {}).get("body")
+        or f"SakhiSetu received your message ({outcome.status}). Trace: {outcome.trace_id}"
+    )
+    root = ET.Element("Response")
+    msg_el = ET.SubElement(root, "Message")
+    msg_el.text = reply_text
+    return Response(content=ET.tostring(root, encoding="unicode"), media_type="application/xml")
+
+
+@router.post("/twilio/voice")
+async def twilio_voice_inbound(
+    request: Request,
+    shg_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Twilio Programmable Voice form-encoded inbound webhook -> automated Member Self-Service IVR TwiML."""
+    form = await request.form()
+    sender_phone = str(form.get("From") or "").strip() or None
+    digits = str(form.get("Digits") or "").strip() or None
+    return exotel_member_self_service(
+        ExotelSelfServiceIn(From=sender_phone, digits=digits, shg_id=shg_id),
+        db=db,
+    )

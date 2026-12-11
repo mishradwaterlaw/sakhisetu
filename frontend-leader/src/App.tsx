@@ -28,7 +28,13 @@ import { Overview } from "./components/Overview";
 import { Orders } from "./components/Orders";
 import { Communications } from "./components/Communications";
 import { CafeView } from "./components/CafeView";
-import { BankSummaryPanel, ImpactMetricWidget, LiveMemberTrackingTable, ManualOrderForm } from "./components/LeaderPanels";
+import {
+  AgentTracesPanel,
+  BankSummaryPanel,
+  ImpactMetricWidget,
+  LiveMemberTrackingTable,
+  ManualOrderForm,
+} from "./components/LeaderPanels";
 import { MemberView } from "./components/MemberView";
 import { StatusBadge } from "./components/StatusBadge";
 import { Button } from "./components/ui/button";
@@ -450,6 +456,43 @@ export default function App() {
                         <p>{t("payoutsSubtitle")}</p>
                       </div>
                     </div>
+                    {dash.orders.filter((o) => o.status === "QC_CLEARED" || o.status === "QC_PASSED" || o.status === "ALLOCATION_APPROVED").length > 0 && (
+                      <Card>
+                        <div className="panel-heading">
+                          <h2>
+                            <Package />
+                            Ready to Initiate Payout
+                          </h2>
+                        </div>
+                        {dash.orders
+                          .filter((o) => o.status === "QC_CLEARED" || o.status === "QC_PASSED" || o.status === "ALLOCATION_APPROVED")
+                          .map((o) => (
+                            <div key={o.id} className="payout-row">
+                              <div>
+                                <b>{o.order_code}</b> <StatusBadge status={o.status} />
+                                <p>
+                                  {o.product_name ? tData(o.product_name) : ""} · {o.quantity} units
+                                </p>
+                              </div>
+                              <Button
+                                variant="approvalGate"
+                                disabled={busy}
+                                onClick={() =>
+                                  mutate(
+                                    () =>
+                                      apiFetch(`/api/leader/orders/${o.id}/payouts/initiate`, {
+                                        method: "POST",
+                                      }),
+                                    `Payout batch initiated for ${o.order_code}.`,
+                                  )
+                                }
+                              >
+                                Initiate Payout Batch
+                              </Button>
+                            </div>
+                          ))}
+                      </Card>
+                    )}
                     <Card>
                       <div className="panel-heading">
                         <h2>
@@ -508,6 +551,7 @@ export default function App() {
                       <strong className="large-value">{money(dash.usage_summary.total_cost_inr)}</strong>
                     </Card>
                     <BankSummaryPanel shgId={dash.shg.id} leaderId={leaderId} />
+                    <AgentTracesPanel shgId={dash.shg.id} />
                   </div>
                 )}
               </>

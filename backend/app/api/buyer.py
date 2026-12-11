@@ -142,6 +142,17 @@ def submit_buyer_revised_offer(
     )
     if offered_field:
         offered_field.extracted_value = str(body.offered_price_per_unit_inr)
+    if order.product_id:
+        from app.services.pricing import compute_order_pricing
+
+        compute_order_pricing(
+            db,
+            order_id=order.id,
+            product_id=order.product_id,
+            quantity=order.quantity,
+            buyer_offer_per_unit_inr=order.offered_price_per_unit_inr,
+            persist=True,
+        )
     db.commit()
     return {
         "order_id": order.id,

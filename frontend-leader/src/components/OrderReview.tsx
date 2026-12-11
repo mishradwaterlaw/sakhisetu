@@ -200,7 +200,9 @@ export function OrderReview({
               "NEGOTIATING",
               "PRICING_APPROVED",
             ].includes(orderDetail.order.status);
-            const activeAssignments = orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN");
+            const activeAssignments = orderDetail.assignments.filter(
+              (a) => a.status !== "OVERRIDDEN" && a.status !== "REASSIGNED",
+            );
             const allQcApproved =
               activeAssignments.length > 0 &&
               activeAssignments.every((a) => a.passed_units >= a.assigned_units);
@@ -1012,7 +1014,7 @@ export function OrderReview({
             </div>
           )}
 
-          {orderDetail.assignments.length > 0 &&
+          {orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN" && a.status !== "REASSIGNED").length > 0 &&
             [
               "ALLOCATION_APPROVED",
               "IN_PRODUCTION",
@@ -1029,7 +1031,9 @@ export function OrderReview({
                 members={members}
                 tasks={orderDetail.tasks}
                 qualityRotation={orderDetail.quality_rotation}
-                assignments={orderDetail.assignments}
+                assignments={orderDetail.assignments.filter(
+                  (a) => a.status !== "OVERRIDDEN" && a.status !== "REASSIGNED",
+                )}
                 qcChecks={orderDetail.qc_checks}
                 rubric={orderDetail.rubric}
                 onRecorded={() => refresh(t("qualityDecisionRecorded"))}

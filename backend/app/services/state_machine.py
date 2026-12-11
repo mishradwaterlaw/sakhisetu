@@ -64,6 +64,9 @@ TRANSITIONS: dict[tuple[str, str, str], TransitionSpec] = {
     ("order", "DRAFT", "DECLINED"): TransitionSpec(
         "order", "DRAFT", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
     ),
+    ("order", "DRAFT", "CANCELLED"): TransitionSpec(
+        "order", "DRAFT", "CANCELLED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
     ("order", "CONFIRMED", "DECLINED"): TransitionSpec(
         "order", "CONFIRMED", "DECLINED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
     ),

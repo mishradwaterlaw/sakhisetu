@@ -82,16 +82,43 @@ async def transcribe_audio(
                     used_fallback=True,
                 )
         except Exception as exc:
+            sarvam_err = str(exc)
+    else:
+        sarvam_err = "Sarvam not configured"
+
+    # 3. OpenAI / OpenAI-compatible Whisper ASR fallback if configured
+    if settings.openai_api_key:
+        try:
+            base_url = settings.openai_base_url.rstrip("/")
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.post(
+                    f"{base_url}/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {settings.openai_api_key}"},
+                    files={"file": ("audio.wav", audio_bytes, "audio/wav")},
+                    data={"model": settings.openai_asr_model, "language": source_language},
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                text = str(data.get("text") or "").strip()
+                if text:
+                    return SpeechResult(
+                        transcript=text,
+                        confidence=0.85,
+                        language=source_language,
+                        provider="openai_whisper",
+                        used_fallback=True,
+                    )
+        except Exception as exc:
             return SpeechResult(
                 transcript="",
                 confidence=0.0,
                 language=source_language,
                 provider="none",
                 used_fallback=True,
-                error_message=f"ASR failed (Bhashini: {bhashini_err}; Sarvam: {exc})",
+                error_message=f"ASR failed (Bhashini: {bhashini_err}; Sarvam: {sarvam_err}; OpenAI: {exc})",
             )
 
-    # 3. Graceful degradation (§13) when running offline/without keys
+    # 4. Graceful degradation (§13) when running offline/without keys
     return SpeechResult(
         transcript="",
         confidence=0.0,

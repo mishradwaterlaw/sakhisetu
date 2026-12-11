@@ -43,6 +43,28 @@ async def send_whatsapp_prompt(to_phone: str, prompt: OutboundChoicePrompt) -> d
     settings = get_settings()
     rendered = render_prompt_for_channel(prompt, "whatsapp_smartphone")
 
+    if settings.whatsapp_provider == "twilio":
+        if not (settings.twilio_account_sid and settings.twilio_auth_token):
+            return {"status": "SANDBOX_SENT", "to": to_phone, "rendered": rendered}
+        to_wa = to_phone if to_phone.startswith("whatsapp:") else f"whatsapp:{to_phone}"
+        from_wa = (
+            settings.twilio_whatsapp_from
+            if settings.twilio_whatsapp_from.startswith("whatsapp:")
+            else f"whatsapp:{settings.twilio_whatsapp_from}"
+        )
+        try:
+            url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Messages.json"
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    url,
+                    auth=(settings.twilio_account_sid, settings.twilio_auth_token),
+                    data={"From": from_wa, "To": to_wa, "Body": rendered["body"]},
+                )
+                resp.raise_for_status()
+                return {"status": "SENT", "provider": "twilio", "provider_response": resp.json(), "rendered": rendered}
+        except Exception as exc:
+            return {"status": "FAILED_RETRYABLE", "provider": "twilio", "error": str(exc), "rendered": rendered}
+
     if settings.whatsapp_provider == "sandbox" or not settings.gupshup_api_key:
         return {"status": "SANDBOX_SENT", "to": to_phone, "rendered": rendered}
 

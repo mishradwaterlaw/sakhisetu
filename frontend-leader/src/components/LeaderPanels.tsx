@@ -851,3 +851,70 @@ export function BankSummaryPanel({
     </Card>
   );
 }
+
+type AgentEventRow = {
+  id: string;
+  trace_id: string;
+  step_name: string;
+  agent_name: string;
+  confidence: number | null;
+  latency_ms: number;
+  status: string;
+  created_at: string;
+};
+
+export function AgentTracesPanel({ shgId }: { shgId: string }) {
+  const [events, setEvents] = useState<AgentEventRow[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ events: AgentEventRow[] }>(
+        `/api/leader/shgs/${shgId}/agent-events?limit=20`,
+      );
+      setEvents(res.events || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card>
+      <div className="panel-heading">
+        <h2>Agentic Pipeline Traces</h2>
+        <Button onClick={load} disabled={loading}>
+          {loading ? "Loading..." : events.length ? "Refresh Traces" : "Load Recent Traces"}
+        </Button>
+      </div>
+      {events.length > 0 ? (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Step</TableHead>
+              <TableHead>Agent</TableHead>
+              <TableHead>Trace ID</TableHead>
+              <TableHead>Conf.</TableHead>
+              <TableHead>Latency</TableHead>
+            </TableRow>
+          </TableHeader>
+          <tbody>
+            {events.map((e) => (
+              <TableRow key={e.id}>
+                <TableCell className="font-semibold">{e.step_name}</TableCell>
+                <TableCell>{e.agent_name}</TableCell>
+                <TableCell className="font-mono text-xs">{e.trace_id}</TableCell>
+                <TableCell>{e.confidence != null ? `${Math.round(e.confidence * 100)}%` : "—"}</TableCell>
+                <TableCell>{e.latency_ms}ms</TableCell>
+              </TableRow>
+            ))}
+          </tbody>
+        </Table>
+      ) : (
+        <p className="quiet">Inspect live Lyzr, OpenAI, Bhashini, and deterministic agent runs with trace IDs and latency.</p>
+      )}
+    </Card>
+  );
+}

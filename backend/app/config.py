@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     lyzr_environment: str = "local"
     lyzr_model: str = "gpt-4o-mini"
 
+    # OpenAI / OpenAI-compatible LLM & Whisper ASR fallback (used if Lyzr / Bhashini not configured)
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    openai_asr_model: str = "whisper-1"
+
     # Bhashini & Fallback Speech
     bhashini_user_id: str = ""
     bhashini_api_key: str = ""
@@ -36,16 +42,22 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
 
     # Messaging & Voice Providers
-    whatsapp_provider: str = "sandbox"  # sandbox | gupshup | karix
+    whatsapp_provider: str = "sandbox"  # sandbox | gupshup | karix | twilio
     gupshup_api_key: str = ""
     gupshup_source_number: str = ""
     gupshup_app_name: str = "SakhiSetu"
 
-    voice_provider: str = "sandbox"  # sandbox | exotel
+    voice_provider: str = "sandbox"  # sandbox | exotel | twilio
     exotel_account_sid: str = ""
     exotel_api_key: str = ""
     exotel_api_token: str = ""
     exotel_caller_id: str = ""
+
+    # Twilio (WhatsApp Sandbox + Programmable Voice)
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_whatsapp_from: str = "whatsapp:+14155238886"
+    twilio_voice_from: str = ""
 
     # Media storage path
     media_storage_dir: str = "./media_store"

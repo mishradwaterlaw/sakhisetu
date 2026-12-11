@@ -174,7 +174,10 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
     for m in members:
         m_assignments = db.scalars(
             select(TaskAssignment).join(Order, Order.id == TaskAssignment.order_id).where(
-                Order.shg_id == shg_id, TaskAssignment.member_id == m.id, TaskAssignment.assigned_units > 0
+                Order.shg_id == shg_id,
+                TaskAssignment.member_id == m.id,
+                TaskAssignment.assigned_units > 0,
+                TaskAssignment.status.notin_(["OVERRIDDEN", "REASSIGNED"]),
             )
         ).all()
         zero_unit_note = db.scalar(
@@ -527,6 +530,21 @@ def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
         )
         .order_by(ReviewRotation.created_at.desc())
     )
+    if quality_rot is None and order.status in ("ALLOCATION_APPROVED", "IN_PRODUCTION", "QC_PENDING", "QC_PASSED"):
+        from app.services.rotation import create_review_rotation
+
+        try:
+            quality_rot = create_review_rotation(
+                db,
+                shg_id=order.shg_id,
+                purpose="QUALITY",
+                target_entity_type="order",
+                target_entity_id=order_id,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            quality_rot = None
     order_blockers = db.scalars(
         select(Blocker).where(Blocker.order_id == order_id).order_by(Blocker.created_at.desc())
     ).all()
@@ -718,7 +736,6 @@ def decline_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-
     try:
         approval = record_approval_and_transition(
             db,
@@ -731,6 +748,35 @@ def decline_order(order_id: str, body: ConfirmOrderIn, db: Session = Depends(get
             actor_type="LEADER",
             actor_id=body.leader_id,
             reason=body.reason or "Leader declined order",
+        )
+        db.commit()
+        return {"order_id": order.id, "status": order.status, "approval_id": approval.id}
+    except StateTransitionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class RejectOrderIn(BaseModel):
+    leader_id: str
+    reason: str = "Leader rejected draft order"
+
+
+@router.post("/orders/{order_id}/reject")
+def reject_order(order_id: str, body: RejectOrderIn, db: Session = Depends(get_db)):
+    order = db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    try:
+        approval = record_approval_and_transition(
+            db,
+            shg_id=order.shg_id,
+            entity_obj=order,
+            entity_type="order",
+            entity_id=order.id,
+            current_state=order.status,
+            target_state="CANCELLED",
+            actor_type="LEADER",
+            actor_id=body.leader_id,
+            reason=body.reason or "Leader rejected draft order",
         )
         db.commit()
         return {"order_id": order.id, "status": order.status, "approval_id": approval.id}
@@ -1623,5 +1669,32 @@ def list_shg_comms(shg_id: str, limit: int = 50, db: Session = Depends(get_db)):
                 "created_at": log.created_at.isoformat(),
             }
             for log in logs
+        ]
+    }
+
+
+@router.get("/shgs/{shg_id}/agent-events")
+def list_shg_agent_events(shg_id: str, limit: int = 25, db: Session = Depends(get_db)):
+    """Return recent traced AgentEvent rows for Insights observability."""
+    events = db.scalars(
+        select(AgentEvent)
+        .where(AgentEvent.shg_id == shg_id)
+        .order_by(AgentEvent.created_at.desc())
+        .limit(min(max(limit, 1), 100))
+    ).all()
+    return {
+        "events": [
+            {
+                "id": e.id,
+                "trace_id": e.trace_id,
+                "step_name": e.step_name,
+                "agent_name": e.agent_name,
+                "confidence": e.confidence,
+                "latency_ms": e.latency_ms,
+                "status": e.status,
+                "output_summary": e.output_summary,
+                "created_at": e.created_at.isoformat(),
+            }
+            for e in events
         ]
     }
