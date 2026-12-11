@@ -38,6 +38,39 @@ export function MemberProfile({ member, shg, leaderId, back }: {
 
   const [opening, setOpening] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [channelInput, setChannelInput] = useState(member.default_channel);
+  const [savingContact, setSavingContact] = useState(false);
+  const [contactSaved, setContactSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    setChannelInput(member.default_channel);
+    setEditingContact(false);
+    setContactSaved(null);
+  }, [member.id, member.default_channel]);
+
+  async function saveContact() {
+    if (!phoneInput.trim()) return;
+    setSavingContact(true);
+    setContactSaved(null);
+    try {
+      const res = await apiFetch<{ phone: string; default_channel: string }>(
+        `/api/leader/members/${member.id}/contact`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ phone: phoneInput.trim(), default_channel: channelInput }),
+        },
+      );
+      setContactSaved(`Updated to ${res.phone} (${res.default_channel}).`);
+      setEditingContact(false);
+      setRevision(r => r + 1);
+    } catch (e: unknown) {
+      setContactSaved(e instanceof Error ? e.message : "Failed to update contact");
+    } finally {
+      setSavingContact(false);
+    }
+  }
   async function openThread() {
     setOpening(true);
     setOpenFailed(false);
@@ -97,6 +130,63 @@ export function MemberProfile({ member, shg, leaderId, back }: {
               {values?.length ? values.map(v => <span key={v}>{tData(v).replaceAll("_", " ")}</span>) : "—"}
             </dd></div>)}
         </dl>
+        <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+          {!editingContact ? (
+            <button
+              type="button"
+              onClick={() => setEditingContact(true)}
+              className="text-xs font-semibold text-teal-800 underline"
+            >
+              Edit phone &amp; channel (for live WhatsApp / Voice test)
+            </button>
+          ) : (
+            <div className="space-y-2 rounded-lg bg-slate-50 p-3 border border-slate-200">
+              <label className="block text-xs font-bold text-slate-700">
+                Phone (E.164, e.g. +919876543210)
+                <input
+                  id={`member-phone-${member.id}`}
+                  name="memberPhone"
+                  value={phoneInput}
+                  onChange={e => setPhoneInput(e.target.value)}
+                  placeholder="+91..."
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Default channel
+                <select
+                  id={`member-channel-${member.id}`}
+                  name="memberChannel"
+                  value={channelInput}
+                  onChange={e => setChannelInput(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                >
+                  <option value="whatsapp_smartphone">WhatsApp (Smartphone)</option>
+                  <option value="basic_phone_voice">Keypad Phone (Voice / IVR)</option>
+                  <option value="janai_cafe">JanAI Café (Assisted Entry)</option>
+                </select>
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={saveContact}
+                  disabled={savingContact || !phoneInput.trim()}
+                  className="px-3 py-1.5 rounded bg-teal-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {savingContact ? "Saving..." : "Save Contact"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingContact(false)}
+                  className="px-3 py-1.5 rounded border border-slate-300 bg-white text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+          {contactSaved && <p className="text-xs font-semibold text-teal-800">{contactSaved}</p>}
+        </div>
         {profile && !Object.keys(profile.conversations_by_channel).length &&
           <p className="member-muted member-contact"><MessageCircle size={16} />{t("noMemberThread")}</p>}
       </Card>

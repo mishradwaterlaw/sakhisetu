@@ -48,6 +48,7 @@ type CommsRecord = {
   action_text: string;
   request_text: string;
   delivery_status: string;
+  delivery_error?: string | null;
   created_at: string;
 };
 
@@ -157,6 +158,22 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
   const [ivrPhone, setIvrPhone] = useState("+919800000002");
   const [ivrOutput, setIvrOutput] = useState<string>("");
   const [ivrBusy, setIvrBusy] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  async function retryComms(commsId: string, fallbackChannel?: string) {
+    setRetryingId(commsId);
+    try {
+      await apiFetch(`/api/leader/comms/${commsId}/retry`, {
+        method: "POST",
+        body: JSON.stringify(fallbackChannel ? { fallback_channel: fallbackChannel } : {}),
+      });
+      loadAll();
+    } catch {
+      // ignore
+    } finally {
+      setRetryingId(null);
+    }
+  }
 
   const loadAll = useCallback(
     (signal?: AbortSignal) => {
@@ -243,6 +260,30 @@ function Notices({ inbox, shgId, commsTick }: { inbox: Inbox; shgId: string; com
                 </small>
                 <h3>{c.fact_text}</h3>
                 <p>{c.action_text}</p>
+                {c.delivery_error && (
+                  <p className="text-xs text-rose-700 font-medium mt-1">
+                    Error: {c.delivery_error}
+                  </p>
+                )}
+                {c.delivery_status === "FAILED_RETRYABLE" && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <Button
+                      onClick={() => retryComms(c.id)}
+                      disabled={retryingId === c.id}
+                    >
+                      {retryingId === c.id ? "Retrying..." : "Retry"}
+                    </Button>
+                    {c.channel !== "basic_phone_voice" && (
+                      <Button
+                        variant="primary"
+                        onClick={() => retryComms(c.id, "basic_phone_voice")}
+                        disabled={retryingId === c.id}
+                      >
+                        Fallback to Voice Call
+                      </Button>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
           </div>

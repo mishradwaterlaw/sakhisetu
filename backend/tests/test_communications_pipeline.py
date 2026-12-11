@@ -225,3 +225,28 @@ def test_p0_p1_fixes_blocker_auto_create_reject_draft_and_agent_events(client, d
     ev_res = client.get(f"/api/leader/shgs/{shg_id}/agent-events")
     assert ev_res.status_code == 200
     assert len(ev_res.json()["events"]) >= 1
+
+    # Member phone & channel update re-hashes blind index for IVR/WhatsApp
+    upd = client.put(
+        f"/api/leader/members/{member.id}/contact",
+        json={"phone": "+919911223344", "default_channel": "whatsapp_smartphone"},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["phone"] == "+919911223344"
+
+    ivr_new = client.post(
+        "/api/webhooks/exotel/self-service",
+        json={"From": "+919911223344", "shg_id": shg_id},
+    )
+    assert ivr_new.status_code == 200
+    assert "<Gather" in ivr_new.text
+
+    # Retry & Fallback to Voice Call on CommsLog
+    comms_list = client.get(f"/api/leader/shgs/{shg_id}/comms").json()["comms"]
+    assert len(comms_list) >= 1
+    retry_res = client.post(
+        f"/api/leader/comms/{comms_list[0]['id']}/retry",
+        json={"fallback_channel": "basic_phone_voice"},
+    )
+    assert retry_res.status_code == 200
+    assert retry_res.json()["channel"] == "basic_phone_voice"

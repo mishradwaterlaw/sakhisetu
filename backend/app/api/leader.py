@@ -1666,10 +1666,76 @@ def list_shg_comms(shg_id: str, limit: int = 50, db: Session = Depends(get_db)):
                 "action_text": log.action_text,
                 "request_text": log.request_text,
                 "delivery_status": log.delivery_status,
+                "delivery_error": (log.rendered_payload or {}).get("delivery_error"),
                 "created_at": log.created_at.isoformat(),
             }
             for log in logs
         ]
+    }
+
+
+class RetryCommsIn(BaseModel):
+    fallback_channel: str | None = None  # optional: basic_phone_voice | whatsapp_smartphone | janai_cafe
+
+
+@router.post("/comms/{comms_id}/retry")
+def retry_comms_delivery(comms_id: str, body: RetryCommsIn, db: Session = Depends(get_db)):
+    """Retry a failed outbound CommsLog or fall back to another channel (e.g. Voice Call)."""
+    from app.models.governance import CommsLog
+    from app.services.notifications import enqueue_comms_dispatch
+
+    log = db.get(CommsLog, comms_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="CommsLog not found")
+    if body.fallback_channel:
+        if body.fallback_channel not in ("whatsapp_smartphone", "basic_phone_voice", "janai_cafe"):
+            raise HTTPException(status_code=400, detail="Unsupported fallback_channel")
+        log.channel = body.fallback_channel
+    log.delivery_status = "QUEUED"
+    if isinstance(log.rendered_payload, dict) and "delivery_error" in log.rendered_payload:
+        cleaned = dict(log.rendered_payload)
+        cleaned.pop("delivery_error", None)
+        log.rendered_payload = cleaned
+    db.commit()
+    dispatch_info = enqueue_comms_dispatch([log.id], db=db)
+    if dispatch_info.get("mode") == "inline_fallback":
+        db.commit()
+    db.refresh(log)
+    return {
+        "comms_id": log.id,
+        "channel": log.channel,
+        "delivery_status": log.delivery_status,
+        "dispatch_mode": dispatch_info.get("mode"),
+    }
+
+
+class UpdateMemberContactIn(BaseModel):
+    phone: str
+    default_channel: str | None = None
+
+
+@router.put("/members/{member_id}/contact")
+def update_member_contact(member_id: str, body: UpdateMemberContactIn, db: Session = Depends(get_db)):
+    """Update a member's phone number (re-hashing blind index) and optional default channel."""
+    from app.security import blind_index
+
+    m = db.get(Member, member_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="Member not found")
+    cleaned_phone = body.phone.strip()
+    if not cleaned_phone:
+        raise HTTPException(status_code=400, detail="Phone number is required")
+    m.phone_enc = cleaned_phone
+    m.phone_hash = blind_index(cleaned_phone)
+    if body.default_channel:
+        if body.default_channel not in ("whatsapp_smartphone", "basic_phone_voice", "janai_cafe"):
+            raise HTTPException(status_code=400, detail="Unsupported default_channel")
+        m.default_channel = body.default_channel
+    db.commit()
+    return {
+        "member_id": m.id,
+        "phone": m.phone_enc,
+        "default_channel": m.default_channel,
     }
 
 
