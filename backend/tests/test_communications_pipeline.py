@@ -246,6 +246,7 @@ def test_p0_p1_fixes_blocker_auto_create_reject_draft_and_agent_events(client, d
 
     ivr_new = client.post(
         "/api/webhooks/exotel/self-service",
+        headers={"Authorization": "Bearer test-voice"},
         json={"From": "+919911223344", "shg_id": shg_id},
     )
     assert ivr_new.status_code == 200

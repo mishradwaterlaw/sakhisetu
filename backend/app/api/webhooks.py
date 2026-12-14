@@ -350,5 +350,6 @@ async def twilio_voice_inbound(
     digits = str(form.get("Digits") or "").strip() or None
     return exotel_member_self_service(
         ExotelSelfServiceIn(From=sender_phone, digits=digits, shg_id=shg_id),
+        scope="*",
         db=db,
     )

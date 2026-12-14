@@ -62,9 +62,11 @@ async def dispatch_comms_by_id(comms_id: str, db: Session | None = None) -> dict
             res = await send_whatsapp_prompt(member.phone_enc, prompt)
             log.delivery_status = res.get("status", "FAILED_RETRYABLE")
             if res.get("error"):
-                log.rendered_payload = {**rendered, "delivery_error": str(res["error"])}
+                log.rendered_payload = {**(log.rendered_payload or rendered), "delivery_error": str(res["error"])}
             else:
-                log.rendered_payload = {k: v for k, v in rendered.items() if k != "delivery_error"}
+                cleaned = dict(log.rendered_payload or rendered)
+                cleaned.pop("delivery_error", None)
+                log.rendered_payload = cleaned
             if log.delivery_status == "SENT" and log.shg_id:
                 record_usage(
                     session,
@@ -85,9 +87,11 @@ async def dispatch_comms_by_id(comms_id: str, db: Session | None = None) -> dict
             res = await trigger_exotel_outbound_call(member.phone_enc, exoml_url)
             log.delivery_status = res.get("status", "FAILED_RETRYABLE")
             if res.get("error"):
-                log.rendered_payload = {**rendered, "delivery_error": str(res["error"])}
+                log.rendered_payload = {**(log.rendered_payload or rendered), "delivery_error": str(res["error"])}
             else:
-                log.rendered_payload = {k: v for k, v in rendered.items() if k != "delivery_error"}
+                cleaned = dict(log.rendered_payload or rendered)
+                cleaned.pop("delivery_error", None)
+                log.rendered_payload = cleaned
             if log.delivery_status == "CALL_INITIATED" and log.shg_id:
                 record_usage(
                     session,

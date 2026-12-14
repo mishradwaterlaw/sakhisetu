@@ -26,6 +26,7 @@ def test_openai_fallback_for_pricing_and_intake_router(client, db_session, monke
     monkeypatch.setenv("LYZR_PRICING_AGENT_ID", "")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
     get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "whatsapp_gateway_keys", {"test-whatsapp": "*"})
 
     def fake_openai(*, system_prompt: str, message: str, session_id: str) -> LyzrCallResult:
         if "RouteIntentSchema" in system_prompt:
@@ -56,6 +57,7 @@ def test_openai_fallback_for_pricing_and_intake_router(client, db_session, monke
         # 1. Ambiguous message (no keyword hit) routes via OpenAIRouterAgent
         res = client.post(
             "/api/webhooks/whatsapp",
+            headers={"Authorization": "Bearer test-whatsapp"},
             json={"shg_id": shg.id, "sender_phone": member.phone_enc, "text": "aaj kaam ruk gaya hai"},
         )
         assert res.status_code == 200
