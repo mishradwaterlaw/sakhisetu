@@ -76,7 +76,7 @@ Field visits and published research (SEWA/WIEGO, TNAU, and SHG-bank linkage revi
 
 SakhiSetu separates what AI is good at from what must be deterministic and what must be decided by humans:
 
-- **Agents where input is messy (Lyzr Python ADK + Bhashini + Vision OCR)**: Converts unstructured WhatsApp texts, regional-language voice notes, purchase-order photos, and assisted entries into structured order drafts, task graphs, and blocker reports, while logging every step as an `agent_event`.
+- **Agents where input is messy (Lyzr Python ADK + Bhashini/Sarvam + Vision OCR)**: Converts unstructured WhatsApp texts, regional-language voice notes, purchase-order photos, and assisted entries into structured order drafts, task graphs, and blocker reports, while logging every step as an `agent_event`.
 - **Exact code where numbers and constraints matter (OR-Tools CP-SAT + PostgreSQL + Cost Engine)**: Solves fair work allocation across skills, hours, tools, and materials; computes minimum viable prices down to the rupee; and maintains a relational ledger.
 - **Human gates before anything commits**: Nothing that moves money, finalizes an allocation, sends an external negotiation message, or closes a group decision proceeds on a timeout or silent assumption. Every such transition requires an explicit, logged human approval.
 
@@ -88,7 +88,7 @@ SakhiSetu separates what AI is good at from what must be deterministic and what 
 Orders, blocker reports, finished-work photos, and clarification replies arrive through three channels and converge into a single `inbound_message` pipeline:
 - **WhatsApp Business API (Gupshup / Karix)**: Text, voice notes, photos, and tappable interactive buttons for smartphone users, leaders, and buyers.
 - **Programmable Voice and DTMF (Exotel)**: Spoken prompts and keypad responses (`Press 1`, `Press 2`) for members on basic phones with no data access, powered by **Bhashini** (primary Indian multilingual ASR/TTS for Kannada, Hindi, Tamil, and others) with a Sarvam AI commercial fallback.
-- **JanAI Cafe Assisted Entry**: A simplified operator view (`/cafe` tab) for members with no phone at all, requiring explicit member consent on every submission.
+- **JanAI Cafe Assisted Entry**: A simplified operator view (`/cafe` tab) for members with no phone at all, requiring explicit member consent on every submission (also used for onboarding)
 - **Manual Leader Entry**: A web form in the Leader Desk that enters the exact same `DRAFT` review pipeline rather than bypassing confirmation.
 
 Every inbound message is durably stored before processing. Unknown senders are quarantined (never silently turned into orders) with direct onboarding actions in the leader's inbox. Photo inputs are disambiguated between purchase-order documents (routed to OCR) and sample/finished-work photos (attached as quality rubric candidates); ambiguous photos trigger a channel-appropriate clarification prompt rather than a guess.
@@ -137,6 +137,7 @@ SakhiSetu enforces two distinct state-machine transition types in code:
 - **Frontends**:
   - `frontend-leader/`: React 18, Vite, Tailwind CSS, reskinned Radix UI / shadcn primitives, Recharts, Framer Motion, IBM Plex Sans, PWA service worker
   - `frontend-buyer/`: Independent React 18 + Vite + Tailwind bundle with zero Leader/Member code
+
 - **UI Design Specification**: [DESIGN.md](DESIGN.md)
 - **System Architecture**: [ARCHITECTURE.md](ARCHITECTURE.md)
 
