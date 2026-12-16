@@ -81,7 +81,7 @@ def sign_in_as(db_session):
 
 
 @pytest.fixture
-def client(db_session, anonymous_client, sign_in_as, monkeypatch):
+def client(db_session, anonymous_client, monkeypatch):
     from app.config import get_settings
     from app.models.people import Member
     leader = db_session.query(Member).filter_by(role="leader").one()
@@ -91,6 +91,8 @@ def client(db_session, anonymous_client, sign_in_as, monkeypatch):
     monkeypatch.setattr(settings, "whatsapp_gateway_keys", {"test-wa": leader.shg_id})
     monkeypatch.setattr(settings, "voice_gateway_keys", {"test-voice": leader.shg_id})
     authenticated = TestClient(app)
-    sign_in_as(authenticated, leader)
+    assert authenticated.post("/api/auth/login", json={
+        "identifier": "demo", "password": "SakhiDemo123",
+    }).is_success
     yield authenticated
     authenticated.close()

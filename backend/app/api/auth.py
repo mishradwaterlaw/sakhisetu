@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models.auth import LeaderAccount, LeaderSession, LoginWindow
+from app.models.auth import DEMO_LEADER_ID, LeaderAccount, LeaderSession, LoginWindow
 from app.models.people import Member, SHG
 from app.security import blind_index, canonical_member_phone
 from app.services.conversations import insert_for
@@ -95,6 +95,10 @@ def browser_origin(request: Request) -> str:
     return (get_settings().web_origin or str(request.base_url)).rstrip("/")
 
 
+def leader_login_enabled(leader: Member) -> bool:
+    return leader.id != DEMO_LEADER_ID or get_settings().demo_enabled
+
+
 def current_leader(request: Request, db: Session = Depends(get_db)) -> Member:
     token = request.cookies.get(COOKIE)
     result = db.execute(
@@ -104,7 +108,7 @@ def current_leader(request: Request, db: Session = Depends(get_db)) -> Member:
         .where(LeaderSession.digest == digest(token or ""), LeaderSession.expires > int(time.time()),
                Member.is_active.is_(True), Member.role == "leader", SHG.is_active.is_(True))
     ).one_or_none()
-    if result is None:
+    if result is None or not leader_login_enabled(result[0]):
         raise HTTPException(401, "Sign in to your group")
     leader, request.state.session_expires = result
     return leader
@@ -174,7 +178,7 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     except InvalidKey:
         raise HTTPException(401, "Invalid sign-in details") from None
     leader = db.get(Member, account.member_id) if account else None
-    if not leader or not leader.is_active or leader.role != "leader" or not leader.shg.is_active:
+    if not leader or not leader_login_enabled(leader) or not leader.is_active or leader.role != "leader" or not leader.shg.is_active:
         raise HTTPException(401, "Invalid sign-in details")
     return start_session(request, response, db, leader)
 

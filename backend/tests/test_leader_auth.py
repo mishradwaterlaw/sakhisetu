@@ -33,7 +33,7 @@ def test_registration_login_and_revocation(anonymous_client, db_session, monkeyp
         assert signup(client, 2, **duplicate).status_code == 409
     assert signup(client, 2, username="u@example.org").status_code == 422
     assert db_session.query(SHG).count() == 2  # existing fixture group plus the successful signup
-    assert db_session.query(LeaderAccount).count() == 1
+    assert db_session.query(LeaderAccount).count() == 2  # demo and newly registered leader
 
     old_cookie = client.cookies.get(COOKIE)
     assert client.post("/api/auth/logout", headers={"Origin": "https://different.example"}).status_code == 403
@@ -130,6 +130,7 @@ def test_channels_route_by_member_and_trusted_receiver(anonymous_client, db_sess
 
 def test_demo_buyer_cannot_follow_contact_into_real_group(anonymous_client, db_session, monkeypatch):
     http = anonymous_client
+    monkeypatch.setattr(get_settings(), "demo_enabled", False)
     assert http.post("/api/bootstrap").status_code == 404
     monkeypatch.setattr(get_settings(), "demo_enabled", True)
     boot = http.post("/api/bootstrap").json()
@@ -251,3 +252,24 @@ def test_simulate_order_without_gateway_credentials(anonymous_client, db_session
     dashboard = client.get(f"/api/leader/shgs/{me['shg_id']}/dashboard").json()
     assert len(dashboard["orders"]) == 2
     assert all(row["buyer_name"] == "Sample Buyer" for row in dashboard["orders"])
+
+
+def test_demo_login_survives_restart_and_respects_demo_flag(anonymous_client, db_session, monkeypatch):
+    from app.seed import seed_demo_data
+
+    client = anonymous_client
+    monkeypatch.setattr(get_settings(), "demo_enabled", True)
+    credentials = {"identifier": "demo", "password": "SakhiDemo123"}
+    leader = client.post("/api/auth/login", json=credentials).json()
+    assert leader["name"] == "Lakshmi Devi"
+    account = db_session.get(LeaderAccount, leader["leader_id"])
+    original_hash = account.password_hash
+    assert original_hash.startswith("$argon2id$")
+    assert seed_demo_data(db_session)["leader_id"] == leader["leader_id"]
+    assert account.password_hash == original_hash
+    dashboard = client.get(f"/api/leader/shgs/{leader['shg_id']}/dashboard").json()
+    assert dashboard["shg"]["name"] == "Kaveri Mahila Sangha"
+    assert dashboard["orders"]
+    monkeypatch.setattr(get_settings(), "demo_enabled", False)
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post("/api/auth/login", json=credentials).status_code == 401

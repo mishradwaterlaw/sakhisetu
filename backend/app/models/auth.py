@@ -5,6 +5,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
 
+# Identify the shared demo login independently of editable profile fields.
+DEMO_LEADER_ID = "b9665487-5cfb-41b3-9893-dca827f5b9d5"
+
+
 class LeaderAccount(Base):
     __tablename__ = "leader_accounts"
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), primary_key=True)

@@ -29,7 +29,11 @@ docker compose up --build -d --wait
 | Leader dashboard | [http://localhost:5173](http://localhost:5173/) |
 | Buyer portal | [http://localhost:5174](http://localhost:5174/) |
 
-Open the leader dashboard and choose **Create a group**. The account’s username or email and password both work for future sign-ins. Use **Members → Add member** to enroll each member’s phone number and preferred channel. Members receive WhatsApp messages or calls.
+On a fresh database, demo mode creates **Kaveri Mahila Sangha** with sample members, orders and conversations. Sign in at the leader dashboard as **Lakshmi Devi** using username `demo` and password `SakhiDemo123`. Restarting preserves the account and its data.
+
+These credentials are public. Use a separate installation for real groups and set `DEMO_ENABLED=false` in `.env` before first launch. This disables demo seeding, the shared leader login and its session access, and public access to sample buyer orders. It does not delete stored data.
+
+To start your own group, choose **Create a group**. The account’s username or email and password both work for future sign-ins. Use **Members → Add member** to enroll each member’s phone number and preferred channel. Members receive WhatsApp messages or calls.
 
 Existing installations keep their group history. To provision a leader from an existing member record, or reset that leader’s password and revoke their sessions, run the following command. It prompts for the password.
 
@@ -37,7 +41,7 @@ Existing installations keep their group history. To provision a leader from an e
 docker compose exec backend python -m app.provision_leader MEMBER_ID USERNAME EMAIL
 ```
 
-For the sample Kaveri group and buyer portal, explicitly set `DEMO_ENABLED=true` before starting a demo installation. The buyer portal exposes sample group orders to visitors. Use a separate installation for real groups.
+The shared login is only created on an empty database. For an older demo group without credentials, use the provisioning command above.
 
 For HTTPS deployments, set `WEB_ORIGIN` to the public leader origin and `PUBLIC_BASE_URL` to the HTTPS callback base. Configure `WHATSAPP_GATEWAY_KEYS` and `VOICE_GATEWAY_KEYS` as JSON objects mapping separate, randomly generated bearer credentials to receiving group IDs. The trusted gateway must authenticate the provider, preserve the verified sender number and forward the normalized JSON callback with `Authorization: Bearer <credential>`. A group-bound credential supports unknown senders in that group’s quarantine. A credential mapped to `*` routes registered members across groups. Keep these credentials on the gateway and backend. Outbound voice playback uses an expiring ticket scoped to the individual message.
 

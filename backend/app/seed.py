@@ -3,7 +3,8 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.auth import GroupBuyer
+from app.api.auth import hash_password
+from app.models.auth import DEMO_LEADER_ID, GroupBuyer, LeaderAccount
 from app.models.intake import InboundMessage, Order
 from app.models.catalogue import Material, PriceModel, Product, TaskTemplate, TemplateRequirement, Tool
 from app.models.people import Federation, Member, Party, SHG
@@ -20,7 +21,7 @@ def demo_order(db: Session):
                      .order_by(Order.created_at))
 
 
-def seed_demo_data(db: Session) -> dict:
+def seed_demo_data(db: Session) -> dict | None:
     sample = demo_order(db)
     existing = db.get(SHG, sample.shg_id) if sample else None
     if existing:
@@ -33,6 +34,10 @@ def seed_demo_data(db: Session) -> dict:
             "leader_id": leader.id if leader else None,
             "buyer_party_id": buyer.id if buyer else None,
         }
+
+    # Never install shared credentials or sample catalogue entries into an existing workspace.
+    if db.scalar(select(SHG.id).limit(1)):
+        return None
 
     fed = Federation(name="Mysuru Gramin Mahila Federation", district="Mysuru", state="Karnataka")
     db.add(fed)
@@ -70,10 +75,16 @@ def seed_demo_data(db: Session) -> dict:
             bank_account_enc="XXXX1234",
             ifsc_enc="SBIN0001234",
         )
+        if role == "leader":
+            m.id = DEMO_LEADER_ID
         db.add(m)
         db.flush()
         if role == "leader":
             leader_id = m.id
+            db.add(LeaderAccount(
+                member_id=m.id, username="demo", email="demo@example.com",
+                password_hash=hash_password("SakhiDemo123"),
+            ))
 
     buyer = Party(
         party_type="buyer",

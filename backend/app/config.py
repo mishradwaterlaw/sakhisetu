@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     sakhi_jwt_secret: str = "dev-secret-change-in-production"
     sakhi_blind_index_salt: str = "dev-blind-index-salt"
 
-    demo_enabled: bool = False
+    demo_enabled: bool = True
     web_origin: str = ""  # Public leader origin when behind a TLS proxy
     # Each channel has separate gateway credentials mapped to a receiving SHG or "*" (member lookup).
     whatsapp_gateway_keys: dict[str, str] = {}
