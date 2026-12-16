@@ -1,5 +1,7 @@
 """Tests for multi-channel intake pipeline, quarantine onboarding, Lyzr trace, and UsageMeter (§3, §4, §8, §9)."""
 
+from datetime import datetime, timedelta, timezone
+
 from app.models.governance import AgentEvent, UsageMeter
 from app.models.people import SHG
 
@@ -95,13 +97,14 @@ def test_voice_note_normalize_and_lyzr_adk_paths(db_session, monkeypatch):
     monkeypatch.setattr(orchestrator, "get_settings", lambda: FakeSettings())
 
     def fake_call_lyzr(*, agent_id, user_id, session_id, message):
+        due_date = (datetime.now(timezone.utc) + timedelta(days=12)).date().isoformat()
         return LyzrCallResult(
             trace_id="lyzr_trace_real_999",
             raw_response=(
                 '{"product":{"value":"Cotton Tote Bag","confidence":0.95,"source_span":"Cotton Tote Bag"},'
                 '"quantity":{"value":40,"confidence":0.96,"source_span":"40"},'
                 '"offered_price":{"value":185,"confidence":0.94,"source_span":"Rs 185"},'
-                '"due_date":{"value":"2026-12-15","confidence":0.91,"source_span":"in 12 days"}}'
+                f'"due_date":{{"value":"{due_date}","confidence":0.91,"source_span":"in 12 days"}}}}'
             ),
             total_tokens=412,
         )

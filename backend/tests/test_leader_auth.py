@@ -229,3 +229,25 @@ def test_first_buyer_and_manual_order(client, anonymous_client, db_session):
     order = db_session.get(Order, result["order_id"])
     assert order.status == "DRAFT"
     assert order.buyer_party_id == buyer["id"]
+
+
+def test_simulate_order_without_gateway_credentials(anonymous_client, db_session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "whatsapp_gateway_keys", {})
+    client = anonymous_client
+    path = "/api/leader/orders/simulate"
+    assert client.post(path).status_code == 401
+    me = signup(client).json()
+    buyer_ids = set()
+    for _ in range(2):
+        result = client.post(path)
+        assert result.status_code == 200, result.text
+        order = db_session.get(Order, result.json()["order_id"])
+        assert order.shg_id == me["shg_id"]
+        assert order.status == "DRAFT"
+        assert order.quantity == 40 and order.offered_price_per_unit_inr == 185
+        buyer_ids.add(order.buyer_party_id)
+        assert client.get("/api/auth/me").json() == me
+    assert len(buyer_ids) == 1
+    dashboard = client.get(f"/api/leader/shgs/{me['shg_id']}/dashboard").json()
+    assert len(dashboard["orders"]) == 2
+    assert all(row["buyer_name"] == "Sample Buyer" for row in dashboard["orders"])

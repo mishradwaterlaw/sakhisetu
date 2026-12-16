@@ -1339,11 +1339,35 @@ class ManualOrderIn(BaseModel):
 @router.post("/orders/manual")
 def create_manual_leader_order(body: ManualOrderIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
     """§21: Direct manual order-entry by leader. Converges into the exact same InboundMessage -> DRAFT pipeline."""
-    from app.adapters.channels.base import NormalizedInbound
-    from app.adapters.lyzr.orchestrator import run_intake_pipeline
-
     if body.shg_id != leader.shg_id or not db.get(GroupBuyer, (leader.shg_id, body.buyer_party_id)):
         raise HTTPException(404, "Group buyer not found")
+
+    return _create_leader_draft(body, leader, db)
+
+
+@router.post("/orders/simulate")
+def simulate_buyer_order(leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
+    # Keep simulated orders separate from real buyers, including in newly registered groups.
+    buyer = db.scalar(select(Party).join(GroupBuyer).where(
+        GroupBuyer.shg_id == leader.shg_id, Party.party_type == "buyer",
+        Party.name == "Sample Buyer", Party.phone_hash.is_(None),
+    ))
+    if buyer is None:
+        buyer = Party(party_type="buyer", name="Sample Buyer")
+        db.add(buyer)
+        db.flush()
+        db.add(GroupBuyer(shg_id=leader.shg_id, party_id=buyer.id))
+
+    sample = ManualOrderIn(
+        shg_id=leader.shg_id, buyer_party_id=buyer.id, product_name="Cotton Tote Bag",
+        quantity=40, offered_price_per_unit_inr=185, due_in_days=12, notes="Simulated order",
+    )
+    return _create_leader_draft(sample, leader, db)
+
+
+def _create_leader_draft(body: ManualOrderIn, leader: Member, db: Session):
+    from app.adapters.channels.base import NormalizedInbound
+    from app.adapters.lyzr.orchestrator import run_intake_pipeline
 
     synthetic_text = (
         f"New order: {body.quantity} {body.product_name} at Rs {body.offered_price_per_unit_inr} "

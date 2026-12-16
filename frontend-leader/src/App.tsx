@@ -355,14 +355,7 @@ export default function App({ leaderId, groupId, onLogout }: { leaderId: string;
                     simulate={() =>
                       mutate(
                         () =>
-                          apiFetch("/api/webhooks/whatsapp", {
-                            method: "POST",
-                            body: JSON.stringify({
-                              shg_id: shgId,
-                              sender_phone: "+919900000099",
-                              text: "New order: 40 Cotton Tote Bag pieces at Rs 185 per piece, due in 12 days",
-                            }),
-                          }),
+                          apiFetch("/api/leader/orders/simulate", { method: "POST" }),
                         t("simulatedOrderToast"),
                       )
                     }
