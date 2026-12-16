@@ -141,7 +141,11 @@ def timeline(
     limit: int = Query(40, ge=1, le=100),
 ):
     query = (
-        select(Message, InboundMessage.is_quarantined, InboundMessage.intent)
+        select(Message, InboundMessage.is_quarantined, InboundMessage.intent, CommsLog.delivery_status)
+        .outerjoin(CommsLog, and_(
+            Message.source_key.like("out/%"), CommsLog.id == func.substr(Message.source_key, 5),
+            CommsLog.shg_id == thread.shg_id, CommsLog.message_category == "ALLOCATION_ASSIGNED",
+        ))
         .outerjoin(InboundMessage, InboundMessage.id == Message.inbound_id)
         .where(Message.conversation_id == thread.id)
     )
@@ -175,9 +179,9 @@ def timeline(
         "before": page[0][0].position if len(rows) > limit else None,
         "messages": [
             {"position": message.position, "sender": message.sender, "direction": message.direction,
-             "text": message.body, "created_at": stamp(message.created_at), "inbound_id": message.inbound_id,
+             "delivery_status": delivery_status, "text": message.body, "created_at": stamp(message.created_at), "inbound_id": message.inbound_id,
              "quarantined": bool(quarantined), "needs_review": intent == "UNROUTED", "sample_photo": message.sample_photo}
-            for message, quarantined, intent in page
+            for message, quarantined, intent, delivery_status in page
         ],
     }
 

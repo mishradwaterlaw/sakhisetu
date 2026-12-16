@@ -88,6 +88,22 @@ def test_approve_allocation_dispatches_whatsapp_voice_and_cafe(client, db_sessio
         assert statuses_by_channel["basic_phone_voice"] == "SANDBOX_CALL_QUEUED"
         assert statuses_by_channel["janai_cafe"] == "READY_FOR_CAFE_PICKUP"
 
+        path = f"/api/leader/shgs/{shg_id}/communications/conversations"
+        threads = client.get(path, params={"q": order.order_code}).json()["conversations"]
+        assert len(threads) == len(chosen)
+        from app.services.conversations import backfill_allocations
+        backfill_allocations(db_session)
+        db_session.commit()
+        for member in chosen:
+            thread, = [t for t in threads if t["title"] == member.name]
+            assert thread["channel"] == member.default_channel
+            assert "tasks" in thread["topics"] and thread["unread"] == 0
+            assert thread["order_codes"] == [order.order_code]
+            entry, = client.get(f"{path}/{thread['id']}").json()["messages"]
+            assert entry["direction"] == "outgoing"
+            assert "stitch: 10 units (~100m)" in entry["text"]
+            assert entry["delivery_status"] == statuses_by_channel[member.default_channel]
+
         # The gateway receives a short-lived ticket for this specific notification.
         sample_log = logs[0]
         exoml_res = client.get(f"/api/webhooks/exotel/comms/{sample_log.id}")

@@ -326,6 +326,12 @@
   border-color: #f4dde3;
   border-radius: 15px 15px 5px 15px;
 }
+.comm-delivery {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
 .comm-bubble time {
   display: block;
   text-align: right;

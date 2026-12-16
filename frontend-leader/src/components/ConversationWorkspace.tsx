@@ -20,6 +20,7 @@ import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { day, subtitle, time, type Conversation, type Inbox, type Timeline } from "./conversation-data";
+import { useCallPreview } from "./CallPreview";
 import { OnboardBuyer } from "./OnboardBuyer";
 
 export function Avatar({
@@ -302,6 +303,12 @@ export function ConversationWorkspace({
   const scroll = useRef<HTMLDivElement>(null);
   const pageRequest = useRef<AbortController | null>(null);
   const adjust = useRef<number | "bottom" | null>("bottom");
+  const callPreview = useCallPreview();
+  const deliveryLabels: Record<string, string> = {
+    SANDBOX_SENT: t("sandboxWhatsapp"),
+    SANDBOX_CALL_QUEUED: t("sandboxVoice"),
+    READY_FOR_CAFE_PICKUP: t("cafePickupReady"),
+  };
   const url = `/conversations/${thread.id}`;
   useEffect(() => {
     const controller = new AbortController();
@@ -331,6 +338,22 @@ export function ConversationWorkspace({
       document.removeEventListener("visibilitychange", visible);
     };
   }, [request, read, url, thread.latest, revision]);
+  // Dispatch can finish without adding a new message to the conversation.
+  useEffect(() => {
+    if (!data?.messages.some((m) => m.delivery_status === "QUEUED")) return;
+    const controller = new AbortController();
+    void request<Timeline>(url, { signal: controller.signal }).then((page) => {
+      if (controller.signal.aborted) return;
+      const statuses = new Map(page.messages.map((m) => [m.position, m.delivery_status]));
+      setData((current) => current && {
+        ...current,
+        messages: current.messages.map((m) => ({
+          ...m, delivery_status: statuses.get(m.position) ?? m.delivery_status,
+        })),
+      });
+    }).catch(() => { /* Retry on the next inbox refresh. */ });
+    return () => controller.abort();
+  }, [inbox.revision, request, url]);
   useLayoutEffect(() => {
     if (!scroll.current || adjust.current === null) return;
     scroll.current.scrollTop =
@@ -433,7 +456,15 @@ export function ConversationWorkspace({
                   {!outgoing && <Avatar small title={m.sender} />}
                   <div className="comm-bubble">
                     {!outgoing && <b>{tData(m.sender)}</b>}
+                    {m.delivery_status && <b>{t("assignedWork")}</b>}
                     <p>{tData(m.text)}</p>
+                    {m.delivery_status && (
+                      <small className="comm-delivery" title={m.delivery_status}>
+                        {deliveryLabels[m.delivery_status] ?? m.delivery_status.replaceAll("_", " ")}
+                      </small>
+                    )}
+                    {outgoing && thread.channel === "basic_phone_voice" &&
+                      m.delivery_status === "SANDBOX_CALL_QUEUED" && callPreview(m.position, m.text)}
                     {m.sample_photo && (
                       <Dialog>
                         <DialogTrigger asChild>

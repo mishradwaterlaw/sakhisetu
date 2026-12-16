@@ -85,12 +85,13 @@ def project_inbound(db: Session, msg: InboundMessage):
     return thread_id
 
 
-def project_outbound(db, log):
+def project_outbound(db, log, *, order_id=None):
     # Individual payout records stay in the member's private ledger.
-    if log.message_category not in ("ONBOARDING", "CLARIFICATION") or not log.shg_id:
+    allocation = log.message_category == "ALLOCATION_ASSIGNED"
+    if not log.shg_id or (not allocation and log.message_category not in ("ONBOARDING", "CLARIFICATION")):
         return
     contact = db.get(Member, log.recipient_member_id) if log.recipient_member_id else None
-    if contact and contact.shg_id != log.shg_id:
+    if (allocation and not contact) or (contact and contact.shg_id != log.shg_id):
         return
     contact = contact or (db.get(Party, log.recipient_party_id) if log.recipient_party_id else None)
     if not contact:
@@ -101,9 +102,28 @@ def project_outbound(db, log):
         title=contact.name, kind="member" if is_member else contact.party_type).on_conflict_do_nothing())
     db.execute(select(Conversation.id).where(Conversation.id == tid).with_for_update())
     add_participant(db, tid, contact)
-    db.execute(insert_for(db, ConversationMessage).values(conversation_id=tid, source_key=f"out/{log.id}",
+    if allocation:
+        # Historical logs predate order links. Resolve the recorded code within this group only.
+        if not order_id and log.fact_text.startswith("Order "):
+            code = log.fact_text.removeprefix("Order ").partition(" ")[0]
+            order_id = db.scalar(select(Order.id).where(Order.shg_id == log.shg_id, Order.order_code == code))
+        if order_id:
+            link_order(db, tid, order_id)
+    stmt = insert_for(db, ConversationMessage).values(conversation_id=tid, source_key=f"out/{log.id}",
+        topic="tasks" if allocation else "general",
         direction="outgoing", sender="SakhiSetu", body=" ".join(filter(None, (log.fact_text, log.action_text, log.request_text))),
-        created_at=log.created_at).on_conflict_do_nothing())
+        created_at=log.created_at)
+    # Retrying via a fallback channel moves the same notification to that thread.
+    db.execute(stmt.on_conflict_do_update(index_elements=["source_key"], set_={"conversation_id": tid})
+               if allocation else stmt.on_conflict_do_nothing())
+
+
+def backfill_allocations(db):
+    logs = select(CommsLog).where(
+        CommsLog.message_category == "ALLOCATION_ASSIGNED", CommsLog.shg_id.is_not(None),
+    ).order_by(CommsLog.created_at, CommsLog.id)
+    for log in db.scalars(logs):
+        project_outbound(db, log)
 
 
 def backfill(db):

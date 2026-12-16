@@ -1726,6 +1726,9 @@ def retry_comms_delivery(comms_id: str, body: RetryCommsIn, db: Session = Depend
         if body.fallback_channel not in ("whatsapp_smartphone", "basic_phone_voice", "janai_cafe"):
             raise HTTPException(status_code=400, detail="Unsupported fallback_channel")
         log.channel = body.fallback_channel
+        if log.message_category == "ALLOCATION_ASSIGNED":
+            from app.services.conversations import project_outbound
+            project_outbound(db, log)
     log.delivery_status = "QUEUED"
     if isinstance(log.rendered_payload, dict) and "delivery_error" in log.rendered_payload:
         cleaned = dict(log.rendered_payload)

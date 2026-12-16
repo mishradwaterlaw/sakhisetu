@@ -23,6 +23,7 @@ from app.models.intake import Order
 from app.models.people import Member
 from app.models.planning import Blocker, Task, TaskAssignment
 from app.models.quality import QCCheck
+from app.services.conversations import project_outbound
 from app.services.usage import record_usage
 
 
@@ -225,6 +226,7 @@ def queue_allocation_notifications(db: Session, *, order_id: str) -> list[str]:
         )
         db.add(log)
         db.flush()
+        project_outbound(db, log, order_id=order.id)
         comms_ids.append(log.id)
     return comms_ids
 

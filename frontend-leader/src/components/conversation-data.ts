@@ -20,6 +20,7 @@ export type Entry = {
   position: number;
   sender: string;
   direction: string;
+  delivery_status: string | null;
   text: string;
   created_at: string;
   inbound_id: string | null;
