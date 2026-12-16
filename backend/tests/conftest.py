@@ -96,3 +96,28 @@ def client(db_session, anonymous_client, monkeypatch):
     }).is_success
     yield authenticated
     authenticated.close()
+
+
+@pytest.fixture
+def active_work(db_session):
+    from app.models.intake import Order
+    from app.models.people import Member
+    from app.models.planning import Task, TaskAssignment
+
+    def create(code="ORD-BLOCK", **progress):
+        member = db_session.query(Member).filter_by(name="Anita Kumari").one()
+        order = Order(shg_id=member.shg_id, order_code=code, status="IN_PRODUCTION", quantity=10)
+        db_session.add(order)
+        db_session.flush()
+        task = Task(order_id=order.id, step_name="stitch", required_skill="stitching",
+                    total_units=10, minutes_per_unit=5, piece_rate_inr=15)
+        db_session.add(task)
+        db_session.flush()
+        work = TaskAssignment(order_id=order.id, member_id=member.id, task_id=task.id,
+                              assigned_units=10, status="APPROVED", estimated_minutes=50,
+                              solver_explanation="Test allocation", **progress)
+        db_session.add(work)
+        db_session.commit()
+        return work
+
+    return create

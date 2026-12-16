@@ -16,9 +16,9 @@ from app.models.people import Member, SHG
 from app.services.pricing import PricingBreakdown, analyze_and_draft_pricing
 
 
-def test_openai_fallback_for_pricing_and_intake_router(client, db_session, monkeypatch):
+def test_openai_fallback_for_pricing_and_intake_router(client, db_session, monkeypatch, active_work):
     shg = db_session.scalar(select(SHG))
-    member = db_session.scalar(select(Member).where(Member.shg_id == shg.id, Member.role == "member"))
+    member = db_session.get(Member, active_work().member_id)
     assert member is not None
 
     monkeypatch.setenv("LYZR_API_KEY", "")
@@ -199,9 +199,9 @@ async def test_twilio_outbound_whatsapp_and_voice(monkeypatch):
         get_settings.cache_clear()
 
 
-def test_twilio_inbound_whatsapp_and_voice_webhooks(client, db_session):
+def test_twilio_inbound_whatsapp_and_voice_webhooks(client, db_session, active_work):
     shg = db_session.scalar(select(SHG))
-    member = db_session.scalar(select(Member).where(Member.shg_id == shg.id, Member.role == "member"))
+    member = db_session.get(Member, active_work().member_id)
     assert member is not None
 
     # 1. Twilio WhatsApp form-encoded inbound

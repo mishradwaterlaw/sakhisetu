@@ -41,6 +41,10 @@ def initiate_payout_batch(
     by_member: dict[str, dict] = {}
     total_inr = 0.0
     for a in assignments:
+        # Recovery carries progress onto the retained row. Older full handoffs
+        # predate retained rows and still own their original earned units.
+        if a.status == "REASSIGNED" and (a.solver_metadata or {}).get("retained_assignment_id"):
+            continue
         task = db.get(Task, a.task_id)
         member = db.get(Member, a.member_id)
         if not task or task.order_id != order.id or not member or member.shg_id != order.shg_id:

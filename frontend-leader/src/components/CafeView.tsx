@@ -7,7 +7,7 @@ import { useI18n } from "../i18n";
 export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: () => void }) {
   const { t } = useI18n();
   const [memberPhone, setMemberPhone] = useState("");
-  const [intent, setIntent] = useState("BLOCKER_REPORT");
+  const [intent, setIntent] = useState("NEW_ORDER");
   const [notes, setNotes] = useState("");
   const [consented, setConsented] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -59,10 +59,9 @@ export function CafeView({ shgId, onSubmitted }: { shgId: string; onSubmitted: (
 
       <div className="space-y-2">
         <label className="block text-sm font-bold text-slate-800">{t("cafeStep2")}</label>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {[
             { id: "NEW_ORDER", label: t("intentNewOrder") },
-            { id: "BLOCKER_REPORT", label: t("intentBlocker") },
             { id: "FINISHED_WORK", label: t("intentFinished") },
           ].map((opt) => (
             <button

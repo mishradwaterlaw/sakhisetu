@@ -22,6 +22,8 @@ from app.models.people import Member, Party, SHG
 from app.models.planning import Blocker, RecoveryOption, Task, TaskAssignment
 from app.models.quality import QCCheck, QualityRubric, ReviewRotation
 from app.security import blind_index, canonical_member_phone
+from app.services.recovery import RecoveryConflict, approve_option, commit_recovery, recovery_details
+from app.services.blockers import ACTIVE_BLOCKERS, create_blocker, outstanding_work, remaining, reportable_work
 from app.services.consent import ConsentRequiredError, export_bank_payout_csv, grant_consent
 from app.services.payout import (
     approve_payout_by_committee,
@@ -89,14 +91,17 @@ class QCRecordIn(BaseModel):
 
 
 class BlockerIn(BaseModel):
-    assignment_id: str | None = None
+    assignment_id: str
     reported_by_member_id: str
-    reason: str
-    remaining_units: int
+    reason: str = Field(pattern=r"\S", max_length=600)
+    remaining_units: int = Field(gt=0, strict=True)
+    affected_units: int | None = Field(default=None, gt=0, strict=True)
 
 
 class ApproveRecoveryIn(BaseModel):
     recovery_option_id: str
+    target_member_id: str | None = None
+    units: int | None = Field(default=None, gt=0, strict=True)
     reason: str | None = None
 
 
@@ -131,8 +136,14 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
     unrouted = db.scalars(
         select(InboundMessage).where(InboundMessage.shg_id == shg_id, InboundMessage.intent == "UNROUTED")
     ).all()
-    open_blockers = db.scalars(
-        select(Blocker).join(Order, Order.id == Blocker.order_id).where(Order.shg_id == shg_id, Blocker.status == "OPEN")
+    open_blockers = db.execute(
+        select(Blocker, Order.order_code, Member.name, Task.step_name)
+        .join(Order, Order.id == Blocker.order_id)
+        .join(Member, (Member.id == Blocker.reported_by_member_id) & (Member.shg_id == shg_id))
+        .outerjoin(TaskAssignment, (TaskAssignment.id == Blocker.assignment_id) & (TaskAssignment.order_id == Order.id))
+        .outerjoin(Task, (Task.id == TaskAssignment.task_id) & (Task.order_id == Order.id))
+        .where(Order.shg_id == shg_id, Blocker.status.in_(ACTIVE_BLOCKERS))
+        .order_by(Blocker.created_at.desc())
     ).all()
     payouts = db.scalars(
         select(PayoutBatch).where(PayoutBatch.shg_id == shg_id).order_by(PayoutBatch.created_at.desc())
@@ -165,7 +176,10 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
         .where(Order.shg_id == shg_id, Blocker.status.in_(["RECOVERY_APPROVED", "RESOLVED"]))
     ).all()
 
-    open_blocker_member_ids = {b.reported_by_member_id for b in open_blockers}
+    open_blocker_member_ids = {b.reported_by_member_id for b, *_ in open_blockers}
+    available_work = {}
+    for work in reportable_work(db, shg_id):
+        available_work.setdefault(work["member_id"], []).append(work)
     member_live_status = []
     for m in members:
         m_assignments = db.scalars(
@@ -202,6 +216,7 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
                 "name": m.name,
                 "workload_preference": m.workload_preference,
                 "live_status": live_state,
+                "reportable_work": available_work.get(m.id, []),
                 "assigned_units": total_assigned,
                 "passed_units": total_passed,
                 "unhonored_preference_reason": zero_unit_note,
@@ -241,8 +256,9 @@ def get_leader_dashboard(shg_id: str, db: Session = Depends(get_db)):
             for m in unrouted
         ],
         "open_blockers": [
-            {"id": b.id, "order_id": b.order_id, "reason": b.reason, "remaining_units": b.remaining_units}
-            for b in open_blockers
+            {"id": b.id, "order_id": b.order_id, "reason": b.reason, "remaining_units": b.remaining_units,
+             "member_name": name, "order_code": code, "step_name": step}
+            for b, code, name, step in open_blockers
         ],
         "payout_batches": [
             {
@@ -689,9 +705,12 @@ def get_order_review_detail(order_id: str, db: Session = Depends(get_db)):
             if quality_rot
             else None
         ),
+        "reportable_work": reportable_work(db, order.shg_id, order_id=order_id),
         "blockers": [
             {
                 "id": b.id,
+                "assignment_id": b.assignment_id,
+                **recovery_details(db, order, b),
                 "reason": b.reason,
                 "remaining_units": b.remaining_units,
                 "status": b.status,
@@ -1074,133 +1093,47 @@ def record_qc(order_id: str, body: QCRecordIn, leader: Member = Depends(current_
 
 
 @router.post("/orders/{order_id}/blockers", dependencies=[Depends(access.order_access)])
-def report_blocker(order_id: str, body: BlockerIn, db: Session = Depends(get_db)):
-    order = db.get(Order, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    access.check_members(db, order.shg_id, [body.reported_by_member_id])
-    access.check_order_child(db, TaskAssignment, body.assignment_id, order_id)
-    blocker = Blocker(
-        order_id=order_id,
-        assignment_id=body.assignment_id,
-        reported_by_member_id=body.reported_by_member_id,
-        reason=body.reason,
-        remaining_units=body.remaining_units,
-        status="OPEN",
-    )
-    db.add(blocker)
-    db.flush()
-
-    opt1 = RecoveryOption(
-        blocker_id=blocker.id,
-        option_type="REASSIGN_UNITS",
-        summary=f"Reassign {body.remaining_units} remaining units to members with free capacity",
-        proposed_payload={"remaining_units": body.remaining_units},
-    )
-    opt2 = RecoveryOption(
-        blocker_id=blocker.id,
-        option_type="EXTEND_DEADLINE",
-        summary="Request 48-hour deadline extension from buyer",
-        proposed_payload={"extension_hours": 48},
-    )
-    db.add_all([opt1, opt2])
+def report_blocker(order_id: str, body: BlockerIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
+    work = db.scalar(outstanding_work(leader.shg_id).where(
+        TaskAssignment.order_id == order_id, TaskAssignment.id == body.assignment_id,
+        TaskAssignment.member_id == body.reported_by_member_id,
+    ).with_for_update(of=TaskAssignment))
+    if not work:
+        raise HTTPException(404, "Active assignment not found for this member and order")
+    if body.remaining_units != remaining(work):
+        raise HTTPException(409, "Outstanding work changed. Refresh and report again.")
+    if body.affected_units is not None and body.affected_units > remaining(work):
+        raise HTTPException(422, "Affected units exceed outstanding work.")
+    blocker = create_blocker(db, work, body.reason.strip(), leader_id=leader.id, affected_units=body.affected_units)
+    if not blocker:
+        raise HTTPException(409, "This assignment already has an open blocker")
     db.commit()
     return {
         "blocker_id": blocker.id,
-        "options": [
-            {"id": opt1.id, "type": opt1.option_type, "summary": opt1.summary},
-            {"id": opt2.id, "type": opt2.option_type, "summary": opt2.summary},
-        ],
+        "options": [{"id": opt.id, "type": opt.option_type, "summary": opt.summary}
+                    for opt in blocker.recovery_options],
     }
 
 
 @router.post("/blockers/{blocker_id}/approve-recovery", dependencies=[Depends(access.blocker_access)])
 def approve_recovery(blocker_id: str, body: ApproveRecoveryIn, leader: Member = Depends(current_leader), db: Session = Depends(get_db)):
-    blocker = db.get(Blocker, blocker_id)
-    if not blocker:
-        raise HTTPException(status_code=404, detail="Blocker not found")
-    order = db.get(Order, blocker.order_id)
-    opt = db.get(RecoveryOption, body.recovery_option_id)
-    if not opt or opt.blocker_id != blocker_id:
-        raise HTTPException(status_code=404, detail="Recovery option not found")
-
-    opt.is_selected = True
-    approval = record_approval_and_transition(
-        db,
-        shg_id=order.shg_id,
-        entity_obj=blocker,
-        entity_type="blocker",
-        entity_id=blocker.id,
-        current_state=blocker.status,
-        target_state="RECOVERY_APPROVED",
-        actor_type="LEADER",
-        actor_id=leader.id,
-        reason=body.reason or f"Selected {opt.option_type}",
-    )
-
-    created_assignment_ids: list[str] = []
-    if opt.option_type == "REASSIGN_UNITS" and blocker.remaining_units > 0:
-        orig = db.get(TaskAssignment, blocker.assignment_id) if blocker.assignment_id else None
-        task = db.get(Task, orig.task_id) if orig else db.scalar(select(Task).where(Task.order_id == order.id))
-        if orig:
-            orig.status = "REASSIGNED"
-
-        excluded = {blocker.reported_by_member_id}
-        if orig:
-            excluded.add(orig.member_id)
-
-        candidates = db.scalars(
-            select(Member).where(Member.shg_id == order.shg_id, Member.is_active.is_(True))
-        ).all()
-        eligible = [m for m in candidates if m.id not in excluded]
-        if task:
-            skilled = [m for m in eligible if task.required_skill in (m.skills or [])]
-            if skilled:
-                eligible = skilled
-
-        if eligible and task:
-            target_member = eligible[0]
-            new_ta = TaskAssignment(
-                order_id=order.id,
-                task_id=task.id,
-                member_id=target_member.id,
-                assigned_units=blocker.remaining_units,
-                completed_units=0,
-                passed_units=0,
-                estimated_minutes=round(blocker.remaining_units * task.minutes_per_unit, 2),
-                solver_explanation=(
-                    f"Recovery reassignment from blocker {blocker.id}"
-                    + (f" (replaced assignment {orig.id})" if orig else "")
-                ),
-                solver_metadata={
-                    "blocker_id": blocker.id,
-                    "replaced_assignment_id": orig.id if orig else None,
-                    "recovery_option_id": opt.id,
-                },
-                is_leader_override=False,
-                status="APPROVED",
-            )
-            db.add(new_ta)
-            db.flush()
-            created_assignment_ids.append(new_ta.id)
-
-    from app.services.notifications import enqueue_comms_dispatch, queue_blocker_recovery_notifications
-
-    comms_ids = queue_blocker_recovery_notifications(
-        db, blocker_id=blocker.id, created_assignment_ids=created_assignment_ids
-    )
-    db.commit()
-    if comms_ids:
-        dispatch_info = enqueue_comms_dispatch(comms_ids, db=db)
-        if dispatch_info.get("mode") == "inline_fallback":
-            db.commit()
+    # Serialize changes to this order, then refresh rows previously read by access checks.
+    order = db.scalar(select(Order).join(Blocker).where(
+        Blocker.id == blocker_id, Order.shg_id == leader.shg_id,
+    ).with_for_update(of=Order).execution_options(populate_existing=True))
+    blocker = db.get(Blocker, blocker_id, with_for_update=True, populate_existing=True)
+    option = db.get(RecoveryOption, body.recovery_option_id)
+    if not order or not blocker or not option or option.blocker_id != blocker_id:
+        raise HTTPException(404, "Recovery option not found")
+    try:
+        approval, created = approve_option(db, order, blocker, option, leader.id, body)
+    except RecoveryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    queued = commit_recovery(db, blocker, created)
     return {
-        "blocker_id": blocker.id,
-        "status": blocker.status,
-        "approval_id": approval.id,
-        "created_assignment_ids": created_assignment_ids,
-        "notifications_queued": len(comms_ids),
+        "blocker_id": blocker.id, "status": blocker.status, "approval_id": approval.id,
+        "created_assignment_ids": created, "notifications_queued": queued,
+        "remaining_units": blocker.remaining_units,
     }
 
 

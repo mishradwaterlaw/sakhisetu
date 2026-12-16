@@ -6,7 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.intake import Order
-from app.models.planning import TaskAssignment
+from app.models.planning import Blocker, DeadlineExtension, TaskAssignment
+from app.services.blockers import ACTIVE_BLOCKERS, remaining
 from app.models.quality import Contest, QCCheck, QualityRubric, ReviewRotation
 from app.services.rotation import create_review_rotation
 
@@ -69,11 +70,13 @@ def record_human_qc_decision(
     if outcome not in ("PASS", "FLAG", "ESCALATE"):
         raise ValueError(f"Invalid QC outcome: {outcome}")
 
-    assignment = db.get(TaskAssignment, assignment_id)
-    if not assignment or assignment.order_id != order_id:
-        raise ValueError("Assignment not found for order")
+    order = db.get(Order, order_id, with_for_update=True, populate_existing=True)
+    assignment = db.get(TaskAssignment, assignment_id, with_for_update=True, populate_existing=True)
+    if not assignment or assignment.order_id != order_id or assignment.status in ("REASSIGNED", "OVERRIDDEN"):
+        raise ValueError("Active assignment not found for order")
+    if units_checked <= 0 or (outcome == "PASS" and units_checked > assignment.assigned_units - assignment.passed_units):
+        raise ValueError("Check the outstanding quantity before recording QC")
 
-    order = db.get(Order, order_id)
     if not order:
         raise ValueError("Order not found")
 
@@ -138,6 +141,17 @@ def record_human_qc_decision(
         assignment.passed_units = min(assignment.assigned_units, assignment.passed_units + units_checked)
         assignment.completed_units = max(assignment.completed_units, assignment.passed_units)
         db.flush()
+        # Work may progress while a recovery or buyer decision is pending.
+        for blocker in db.scalars(select(Blocker).where(
+            Blocker.assignment_id == assignment.id, Blocker.status.in_(ACTIVE_BLOCKERS),
+        )):
+            blocker.remaining_units = min(blocker.remaining_units, remaining(assignment))
+            if blocker.remaining_units == 0:
+                blocker.status = "RESOLVED"
+                for request in db.scalars(select(DeadlineExtension).where(
+                    DeadlineExtension.blocker_id == blocker.id, DeadlineExtension.status == "PENDING",
+                )):
+                    request.status = "CANCELLED"
         active_assignments = db.scalars(
             select(TaskAssignment).where(
                 TaskAssignment.order_id == order_id,

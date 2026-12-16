@@ -89,10 +89,10 @@ SakhiSetu separates what AI is good at from what must be deterministic and what 
 ## How SakhiSetu Works
 
 ### 1. Three Front Doors, One Intake Pipeline
-Orders, blocker reports, finished-work photos, and clarification replies arrive through three channels and converge into a single `inbound_message` pipeline:
+The three communication channels share the `inbound_message` pipeline. WhatsApp and voice also accept member blocker reports.
 - **WhatsApp Business API (Gupshup / Karix)**: Text, voice notes, photos, and tappable interactive buttons for smartphone users, leaders, and buyers.
 - **Programmable Voice and DTMF (Exotel)**: Spoken prompts and keypad responses (`Press 1`, `Press 2`) for members on basic phones with no data access, powered by **Bhashini** (primary Indian multilingual ASR/TTS for Kannada, Hindi, Tamil, and others) with a Sarvam AI commercial fallback.
-- **JanAI Cafe Assisted Entry**: A simplified operator view (`/cafe` tab) for members with no phone at all, requiring explicit member consent on every submission (also used for onboarding)
+- **JanAI Cafe Assisted Entry**: Leaders can enter new orders and finished work with the member’s registered phone number and explicit consent.
 - **Manual Leader Entry**: A web form in the Leader Desk that enters the exact same `DRAFT` review pipeline rather than bypassing confirmation.
 
 Every inbound message is durably stored before processing. Unknown senders are quarantined (never silently turned into orders) with direct onboarding actions in the leader's inbox. Photo inputs are disambiguated between purchase-order documents (routed to OCR) and sample/finished-work photos (attached as quality rubric candidates); ambiguous photos trigger a channel-appropriate clarification prompt rather than a guess.
@@ -111,7 +111,9 @@ Once an order is confirmed and priced, a stateless CP-SAT solver assigns tasks (
 - **Counter-Offer Drafting**: When a buyer's offer falls below the minimum viable price, the system drafts a counter-offer citing the real cost breakdown. The leader always reviews, edits, and confirms dispatch in a modal dialog; no external message is ever sent automatically.
 
 ### 4. Early Recovery and Quality Control
-- **Blocker Recovery**: Members can report machine breakdowns or delays at any time via WhatsApp, keypad call, or JanAI Cafe. The system generates ranked recovery options (such as reassigning remaining units to members with free capacity or extending the deadline), and waits for explicit leader sign-off.
+- **Blocker Recovery**: Leaders can select **Report blocker** beside a member in **Production** or beside a specific assignment in **Orders → Work Allocation**. Leaders can specify how many outstanding units are affected. Reports from WhatsApp or voice cover all outstanding units on the selected assignment. Production lists open blockers and links to the order for recovery approval. Members can also report by WhatsApp or voice. When several assignments match, the member can reply within 30 minutes with `BLOCKER` and the displayed number on WhatsApp or enter the number by keypad on voice.
+- **Partial reassignment** works in batches. Choose a qualified member and the number of units to transfer. The original member keeps completed work and unaffected units. The blocker stays open until all affected units have a recovery decision. Capacity uses available minutes per calendar day from today through the delivery date in India, or today alone for undated work. The check reserves unfinished work across active orders, including later deadlines, and excludes members with open blockers or missing skills or tools.
+- **Deadline extensions** require a buyer and a due date. A leader can request 48 extra hours in Orders. The buyer portal shows the current and proposed dates. Approval updates the deadline, and declining keeps the original date and reopens recovery. The leader can use **Refresh recovery options** to see the decision. In installations with demo mode disabled, the portal accepts an existing signed buyer access token for the current page session. Token issuance remains external.
 - **Quality Rubric and Human-Assisted Photo QC**: Leader and buyer agree on concrete rubric criteria and reference photos before work starts; disagreements are flagged as an explicit risk on the order. Finished pieces are photographed by members and reviewed side-by-side by a rotating checker or leader (automated visual pass/fail classification is intentionally excluded). Repeat defects generate private coaching notes visible only to that member.
 
 ### 5. Group-Governed Payouts and Two-Type State Machine

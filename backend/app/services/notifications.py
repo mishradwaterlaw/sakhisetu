@@ -273,15 +273,24 @@ def queue_blocker_recovery_notifications(
 
     reporter = db.get(Member, blocker.reported_by_member_id)
     if reporter:
+        if created_assignment_ids:
+            moved = sum(db.get(TaskAssignment, aid).assigned_units for aid in created_assignment_ids)
+            fact = f"Your leader reassigned {moved} units on {order.order_code}."
+            action = f"{blocker.remaining_units} blocked units remain. Your completed work is preserved."
+            request = "Check your updated allocation."
+        else:
+            fact = f"The buyer approved a new deadline for {order.order_code}."
+            action = f"Delivery is now due on {order.due_date.date().isoformat()}."
+            request = "Please continue your assigned work."
         log = CommsLog(
             shg_id=order.shg_id,
             recipient_member_id=reporter.id,
             channel=reporter.default_channel,
             language=reporter.preferred_language,
             message_category="BLOCKER_RECOVERY",
-            fact_text=f"Your blocker on {order.order_code} has an approved recovery plan.",
-            action_text="Remaining units were handled by the leader so your completed work is protected.",
-            request_text="No extra action needed unless the leader follows up.",
+            fact_text=fact,
+            action_text=action,
+            request_text=request,
             delivery_status="QUEUED",
             is_replayable=True,
         )

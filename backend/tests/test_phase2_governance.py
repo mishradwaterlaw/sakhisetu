@@ -68,6 +68,8 @@ def test_allocation_override_and_recovery_are_append_only(client, db_session):
     assert override_row.status == "APPROVED"
 
     # 2. Blocker + REASSIGN_UNITS recovery must mark old assignment REASSIGNED and append new row
+    override_row.completed_units = 4
+    db_session.commit()
     blk_resp = client.post(
         f"/api/leader/orders/{order.id}/blockers",
         json={
@@ -90,7 +92,10 @@ def test_allocation_override_and_recovery_are_append_only(client, db_session):
     assert len(rec_data["created_assignment_ids"]) == 1
 
     all_rows_after = db_session.query(TaskAssignment).filter_by(order_id=order.id).all()
-    assert len(all_rows_after) == 3
+    assert len(all_rows_after) == 4
+    retained = db_session.get(TaskAssignment, override_row.solver_metadata["retained_assignment_id"])
+    assert retained.member_id == override_row.member_id
+    assert retained.assigned_units == retained.completed_units == 4
     db_session.refresh(override_row)
     assert override_row.status == "REASSIGNED"
 

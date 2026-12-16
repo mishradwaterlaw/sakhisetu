@@ -138,7 +138,8 @@ def test_voice_note_normalize_and_lyzr_adk_paths(db_session, monkeypatch):
     assert len(asr_meters) >= 1
 
 
-def test_route_by_intent_llm_fallback(db_session, monkeypatch):
+def test_route_by_intent_llm_fallback(db_session, monkeypatch, active_work):
+    active_work()
     from app.adapters.channels.base import NormalizedInbound
     from app.adapters.lyzr import orchestrator
     from app.adapters.lyzr.client import LyzrCallResult

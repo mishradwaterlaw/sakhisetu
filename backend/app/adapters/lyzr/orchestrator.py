@@ -31,7 +31,8 @@ from app.models.governance import AgentEvent, CommsLog
 from app.models.intake import Clarification, ExtractedField, InboundMessage, Order, OrderLine
 from app.models.auth import GroupBuyer
 from app.models.people import Member, Party, SHG
-from app.models.planning import Task, TaskDependency
+from app.models.planning import Task, TaskAssignment, TaskDependency
+from app.services.blockers import create_blocker, outstanding_work, remaining
 from app.models.quality import QualityRubric
 from app.security import blind_index
 from app.services.conversations import project_inbound, project_outbound
@@ -451,8 +452,18 @@ def _run_intake(
     intent_conf = 0.0
     routing_method = "deterministic"
 
+    # Use multi-digit replies so the voice intake menu (1, 2, 3) stays independent.
+    choice = re.fullmatch(r"blocker\s+(\d{2,})", norm_text, re.IGNORECASE)
+    choice_code = choice.group(1) if choice else None
+    if inbound.channel == "basic_phone_voice" and re.fullmatch(r"\d{2,}", inbound.dtmf_digit or ""):
+        choice_code = inbound.dtmf_digit
+
     if inbound.button_payload_id in ("NEW_ORDER", "BLOCKER_REPORT", "FINISHED_WORK"):
         intent = inbound.button_payload_id
+        intent_conf = 1.0
+        routing_method = "user_disambiguated"
+    elif choice_code:
+        intent = "BLOCKER_REPORT"
         intent_conf = 1.0
         routing_method = "user_disambiguated"
     elif inbound.dtmf_digit in ("1", "2", "3"):
@@ -594,55 +605,7 @@ def _run_intake(
         )
 
     if intent == "BLOCKER_REPORT":
-        if member:
-            from app.models.planning import Blocker, RecoveryOption, TaskAssignment
-
-            active_ta = db.scalar(
-                select(TaskAssignment)
-                .join(Order, Order.id == TaskAssignment.order_id)
-                .where(
-                    Order.shg_id == shg_id,
-                    TaskAssignment.member_id == member.id,
-                    TaskAssignment.status.in_(["APPROVED", "IN_PROGRESS"]),
-                    TaskAssignment.assigned_units > 0,
-                )
-                .order_by(TaskAssignment.created_at.desc())
-            )
-            if active_ta:
-                remaining = max(1, active_ta.assigned_units - max(active_ta.completed_units, active_ta.passed_units))
-                blocker = Blocker(
-                    order_id=active_ta.order_id,
-                    assignment_id=active_ta.id,
-                    reported_by_member_id=member.id,
-                    reason=(norm_text or "Member reported production blocker")[:300],
-                    remaining_units=remaining,
-                    status="OPEN",
-                )
-                db.add(blocker)
-                db.flush()
-                db.add(
-                    RecoveryOption(
-                        blocker_id=blocker.id,
-                        option_type="REASSIGN_UNITS",
-                        summary=f"Reassign {remaining} remaining units to available skilled member",
-                        proposed_payload={"remaining_units": remaining, "from_member_id": member.id},
-                    )
-                )
-                db.add(
-                    RecoveryOption(
-                        blocker_id=blocker.id,
-                        option_type="EXTEND_DEADLINE",
-                        summary=f"Extend delivery window by 2 days so {member.name} can complete {remaining} units",
-                        proposed_payload={"extra_days": 2, "remaining_units": remaining},
-                    )
-                )
-                db.flush()
-        return IntakeOutcome(
-            trace_id=trace_id,
-            inbound_message_id=msg.id,
-            status="BLOCKER_REPORTED",
-            onboarding_played=onboarding_played,
-        )
+        return _report_member_blocker(db, msg, choice_code, trace_id, lang, onboarding_played, outgoing)
 
     if intent == "FINISHED_WORK":
         return IntakeOutcome(
@@ -886,3 +849,67 @@ def _run_intake(
         clarification_prompt=clarification_rendered,
         onboarding_played=onboarding_played,
     )
+
+
+def _report_member_blocker(
+    db: Session, msg: InboundMessage, choice_code: str | None, trace_id: str,
+    lang: str, onboarding_played: bool, outgoing: list[CommsLog],
+) -> IntakeOutcome:
+    """Keep a member's original reason and assignment choices stable across replies."""
+    def outcome(status, *, prompt=None, order_id=None):
+        return IntakeOutcome(
+            trace_id=trace_id, inbound_message_id=msg.id, status=status, order_id=order_id,
+            clarification_prompt=prompt, onboarding_played=onboarding_played,
+        )
+
+    def clarify(fact, action, request, **metadata):
+        prompt = OutboundChoicePrompt(fact=fact, action=action, request=request, language=lang)
+        rendered = render_prompt_for_channel(prompt, msg.channel)
+        if msg.sender_member_id:
+            log = CommsLog(
+                shg_id=msg.shg_id, recipient_member_id=msg.sender_member_id, channel=msg.channel,
+                language=lang, message_category="CLARIFICATION", fact_text=fact, action_text=action,
+                request_text=request, rendered_payload={**rendered, **metadata},
+            )
+            db.add(log)
+            outgoing.append(log)
+        return outcome("CLARIFY", prompt=rendered)
+
+    source = msg
+    query = outstanding_work(msg.shg_id).where(TaskAssignment.member_id == msg.sender_member_id)
+    if choice_code and msg.sender_member_id:
+        previous = db.scalar(select(CommsLog).where(
+            CommsLog.shg_id == msg.shg_id, CommsLog.recipient_member_id == msg.sender_member_id,
+            CommsLog.channel == msg.channel, CommsLog.message_category == "CLARIFICATION",
+            CommsLog.created_at >= datetime.now(timezone.utc) - timedelta(minutes=30),
+        ).order_by(CommsLog.created_at.desc()).limit(1).with_for_update())
+        payload = previous.rendered_payload if previous else {}
+        target = payload.get("blocker_choices", {}).get(choice_code)
+        if not target:
+            return clarify("That choice is unavailable.", "No blocker was recorded.", "Please report the problem again.")
+        source = db.get(InboundMessage, payload["blocker_source"])
+        if not source or source.sender_member_id != msg.sender_member_id or source.shg_id != msg.shg_id:
+            return clarify("The original report is unavailable.", "No blocker was recorded.", "Please report the problem again.")
+        previous.rendered_payload = {**payload, "blocker_choices": {}}
+        query = query.where(TaskAssignment.id == target)
+
+    # Include already-blocked assignments here so a repeated report can never
+    # silently select another task just because only one unblocked task remains.
+    rows = db.execute(query.with_for_update(of=TaskAssignment)).all()
+    if not rows:
+        return clarify("No outstanding assignment was found.", "No blocker was recorded.", "Please contact your leader.")
+    if len(rows) > 1:
+        choices = {str(i): a.id for i, (a, _, _) in enumerate(rows, 11)}
+        labels = [f"{i} for {code}, {step.replace('_', ' ')} ({remaining(a)} units)"
+                  for i, (a, code, step) in enumerate(rows, 11)]
+        request = ("Enter the number on your keypad." if msg.channel == "basic_phone_voice"
+                   else "Reply with BLOCKER and the number, for example BLOCKER 11.")
+        return clarify("Which assignment is blocked?", ". ".join(labels), request,
+                       blocker_choices=choices, blocker_source=msg.id)
+
+    work = rows[0][0]
+    reason = (source.normalized_text or "Member reported production blocker")[:300]
+    if not create_blocker(db, work, reason, message_id=source.id):
+        return clarify("This assignment already has an open blocker.", "No duplicate was recorded.",
+                       "Please contact your leader for an update.")
+    return outcome("BLOCKER_REPORTED", order_id=work.order_id)
