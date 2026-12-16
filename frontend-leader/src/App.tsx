@@ -605,7 +605,11 @@ export default function App({ leaderId, groupId, onLogout }: { leaderId: string;
             {dash && (
               <ManualOrderForm
                 shgId={dash.shg.id}
-                leaderId={leaderId}
+                onBuyerAdded={buyer => setDash(current =>
+                  current && current.shg.id === dash.shg.id && !current.buyers.some(b => b.id === buyer.id)
+                    ? { ...current, buyers: [...current.buyers, buyer] }
+                    : current
+                )}
                 buyers={dash.buyers}
                 products={dash.products}
                 onCreated={(id) => {

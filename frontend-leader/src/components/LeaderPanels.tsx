@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Copy, Scale, TrendingUp } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Copy, Scale, TrendingUp, UserPlus } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api";
 import { liveStatusKeys, stepLabelKeys, useI18n } from "../i18n";
 import { humanize, type OrderDetail } from "../workspace";
+import { BuyerForm } from "./OnboardBuyer";
 import { Button } from "./ui/button";
 import { Card, CardHeader, CardTitle } from "./ui/card";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
@@ -46,18 +47,19 @@ export function ImpactMetricWidget({
 
 export function ManualOrderForm({
   shgId,
-  leaderId,
+  onBuyerAdded,
   buyers,
   products,
   onCreated,
 }: {
   shgId: string;
-  leaderId: string;
+  onBuyerAdded: (buyer: { id: string; name: string }) => void;
   buyers: { id: string; name: string }[];
   products: { id: string; name: string }[];
   onCreated: (orderId: string) => void;
 }) {
   const { t, tData } = useI18n();
+  const [addingBuyer, setAddingBuyer] = useState(false);
   const [buyerId, setBuyerId] = useState(buyers[0]?.id || "");
   const [productName, setProductName] = useState(products[0]?.name || "Cotton Tote Bag");
   const [qty, setQty] = useState(25);
@@ -75,7 +77,6 @@ export function ManualOrderForm({
         method: "POST",
         body: JSON.stringify({
           shg_id: shgId,
-
           buyer_party_id: buyerId || buyers[0]?.id,
           product_name: productName,
           quantity: Number(qty),
@@ -92,22 +93,42 @@ export function ManualOrderForm({
     }
   }
 
+  if (addingBuyer || !buyers.length) {
+    return (
+      <div className="form-stack">
+        <strong>{t("addBuyer")}</strong>
+        <BuyerForm
+          submitLabel={t("saveBuyer")}
+          onCancel={buyers.length ? () => setAddingBuyer(false) : undefined}
+          onSave={async details => {
+            const buyer = await apiFetch<{ id: string; name: string }>(`/api/leader/shgs/${shgId}/buyers`, {
+              method: "POST",
+              body: JSON.stringify(details),
+            });
+            onBuyerAdded(buyer);
+            setBuyerId(buyer.id);
+            setAddingBuyer(false);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="form-stack">
+    <form onSubmit={submit} className="form-stack">
       {err && <div className="error-box" role="alert">{err}</div>}
-      {!buyers.length ? <p className="quiet">{t("onboardBuyerToCreate")}</p> : (
-        <form onSubmit={submit} className="form-stack">
-          <label className="field">{t("buyer")}<select value={buyerId || buyers[0]?.id || ""} onChange={e => setBuyerId(e.target.value)}>
-            {buyers.map(buyer => <option key={buyer.id} value={buyer.id}>{tData(buyer.name)}</option>)}
-          </select></label>
-          <label className="field">{t("product")}<Input required value={productName} onChange={e => setProductName(e.target.value)}/></label>
-          <div className="field-pair"><label className="field">{t("quantityUnits")}<Input required type="number" min={1} value={qty || ""} onChange={e => setQty(Number(e.target.value))}/></label>
-          <label className="field">{t("offerPerUnitRs")}<Input required type="number" min={0.01} step="0.01" value={price || ""} onChange={e => setPrice(Number(e.target.value))}/></label></div>
-          <label className="field">{t("dueInDays")}<Input required type="number" min={1} value={days || ""} onChange={e => setDays(Number(e.target.value))}/></label>
-          <Button type="submit" variant="primary" disabled={submitting || !productName.trim()}>{submitting ? t("creating") : t("createDraftOrder")}</Button>
-        </form>
-      )}
-    </div>
+      <label className="field">{t("buyer")}<select value={buyerId || buyers[0]?.id || ""} onChange={e => setBuyerId(e.target.value)}>
+        {buyers.map(buyer => <option key={buyer.id} value={buyer.id}>{tData(buyer.name)}</option>)}
+      </select></label>
+      <Button type="button" disabled={submitting} onClick={() => { setErr(null); setAddingBuyer(true); }}>
+        <UserPlus size={16} /> {t("addBuyer")}
+      </Button>
+      <label className="field">{t("product")}<Input required value={productName} onChange={e => setProductName(e.target.value)}/></label>
+      <div className="field-pair"><label className="field">{t("quantityUnits")}<Input required type="number" min={1} value={qty || ""} onChange={e => setQty(Number(e.target.value))}/></label>
+      <label className="field">{t("offerPerUnitRs")}<Input required type="number" min={0.01} step="0.01" value={price || ""} onChange={e => setPrice(Number(e.target.value))}/></label></div>
+      <label className="field">{t("dueInDays")}<Input required type="number" min={1} value={days || ""} onChange={e => setDays(Number(e.target.value))}/></label>
+      <Button type="submit" variant="primary" disabled={submitting || !productName.trim()}>{submitting ? t("creating") : t("createDraftOrder")}</Button>
+    </form>
   );
 }
 

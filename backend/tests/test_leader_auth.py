@@ -205,3 +205,27 @@ def test_self_profile_edit_is_atomic_and_session_scoped(anonymous_client, db_ses
     login = client.post("/api/auth/login", json={"identifier": result["email"], "password": "a long passphrase"})
     assert login.json()["leader_id"] == second["leader_id"]
     assert client.get(path).json() == result
+
+
+def test_first_buyer_and_manual_order(client, anonymous_client, db_session):
+    group = signup(anonymous_client, 2).json()
+    root = f"/api/leader/shgs/{group['shg_id']}"
+    data = {"name": "  Asha Textiles  ", "phone": "98765 43210"}
+    assert client.post(root + "/buyers", json=data).status_code == 403
+    for invalid in ({"name": " "}, {"phone": "123"}):
+        assert anonymous_client.post(root + "/buyers", json=data | invalid).status_code == 422
+
+    response = anonymous_client.post(root + "/buyers", json=data)
+    assert response.status_code == 201
+    buyer = response.json()
+    assert buyer["name"] == "Asha Textiles"
+    assert anonymous_client.post(root + "/buyers", json=data | {"phone": "+919876543210"}).status_code == 409
+    assert anonymous_client.get(root + "/dashboard").json()["buyers"] == [buyer]
+
+    result = anonymous_client.post("/api/leader/orders/manual", json={
+        "shg_id": group["shg_id"], "buyer_party_id": buyer["id"], "product_name": "Cotton Tote Bag",
+        "quantity": 20, "offered_price_per_unit_inr": 70,
+    }).json()
+    order = db_session.get(Order, result["order_id"])
+    assert order.status == "DRAFT"
+    assert order.buyer_party_id == buyer["id"]

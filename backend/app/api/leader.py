@@ -49,8 +49,8 @@ class OnboardMemberFromQuarantineIn(BaseModel):
     available_minutes_per_day: int = 240
 
 
-class OnboardBuyerFromQuarantineIn(BaseModel):
-    name: str
+class BuyerIn(BaseModel):
+    name: str = Field(max_length=200, pattern=r"\S")
     phone: str
     _phone = field_validator("phone")(canonical_member_phone)
     preferred_language: str = "en"
@@ -433,17 +433,10 @@ def onboard_member_from_quarantine(
     return {"member_id": member.id, "message_id": msg.id, "status": "ONBOARDED_AND_UNQUARANTINED"}
 
 
-@router.post("/quarantine/{message_id}/onboard-buyer", dependencies=[Depends(access.message_access)])
-def onboard_buyer_from_quarantine(
-    message_id: str, body: OnboardBuyerFromQuarantineIn, db: Session = Depends(get_db),
-):
-    msg = db.scalar(select(InboundMessage).where(InboundMessage.id == message_id).with_for_update())
-    if not msg or not msg.is_quarantined:
-        raise HTTPException(status_code=404, detail="Quarantined message not found")
-
+def _add_group_buyer(db: Session, shg_id: str, body: BuyerIn) -> Party:
     buyer = Party(
         party_type="buyer",
-        name=body.name,
+        name=body.name.strip(),
         phone_enc=body.phone,
         phone_hash=blind_index(body.phone),
         preferred_language=body.preferred_language,
@@ -451,7 +444,33 @@ def onboard_buyer_from_quarantine(
     db.add(buyer)
     db.flush()
 
-    db.add(GroupBuyer(shg_id=msg.shg_id, party_id=buyer.id))
+    db.add(GroupBuyer(shg_id=shg_id, party_id=buyer.id))
+    return buyer
+
+
+@router.post("/shgs/{shg_id}/buyers", status_code=201, dependencies=[Depends(require_group_leader)])
+def create_group_buyer(shg_id: str, body: BuyerIn, db: Session = Depends(get_db)):
+    # Serialize concurrent additions for this group before checking the phone.
+    db.scalar(select(SHG.id).where(SHG.id == shg_id).with_for_update())
+    existing = db.scalar(select(Party).join(GroupBuyer).where(
+        GroupBuyer.shg_id == shg_id, Party.party_type == "buyer", Party.phone_hash == blind_index(body.phone)
+    ))
+    if existing:
+        raise HTTPException(409, f"This phone number already belongs to {existing.name}. Select that buyer instead.")
+    buyer = _add_group_buyer(db, shg_id, body)
+    db.commit()
+    return {"id": buyer.id, "name": buyer.name}
+
+
+@router.post("/quarantine/{message_id}/onboard-buyer", dependencies=[Depends(access.message_access)])
+def onboard_buyer_from_quarantine(
+    message_id: str, body: BuyerIn, db: Session = Depends(get_db),
+):
+    msg = db.scalar(select(InboundMessage).where(InboundMessage.id == message_id).with_for_update())
+    if not msg or not msg.is_quarantined:
+        raise HTTPException(status_code=404, detail="Quarantined message not found")
+
+    buyer = _add_group_buyer(db, msg.shg_id, body)
     msg.sender_party_id = buyer.id
     msg.is_quarantined = False
     msg.intent = "PENDING"
