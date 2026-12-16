@@ -9,6 +9,7 @@ from app.models.money import LedgerAccount, LedgerEntry, PayoutBatch
 from app.models.people import Federation, Member, Party, SHG
 from app.models.planning import (
     Blocker,
+    DeadlineExtension,
     Inventory,
     MaterialTransaction,
     RecoveryOption,
@@ -41,6 +42,7 @@ __all__ = [
     "TaskDependency",
     "TaskAssignment",
     "Blocker",
+    "DeadlineExtension",
     "RecoveryOption",
     "Inventory",
     "MaterialTransaction",

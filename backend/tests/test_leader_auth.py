@@ -84,7 +84,7 @@ def test_private_resources_and_nested_ids(client, anonymous_client, db_session):
     manual = {"shg_id": other["shg_id"], "buyer_party_id": order.buyer_party_id, "product_name": "Bag",
               "quantity": 1, "offered_price_per_unit_inr": 100}
     assert anonymous_client.post(base + "/orders/manual", json=manual).status_code == 404
-    assert client.post(f"{base}/orders/{order.id}/blockers", json={"reported_by_member_id": other["leader_id"],
+    assert client.post(f"{base}/orders/{order.id}/blockers", json={"assignment_id": "unknown", "reported_by_member_id": other["leader_id"],
                        "reason": "missing parts", "remaining_units": 1}).status_code == 404
     assert client.post(f"{base}/orders/{order.id}/confirm", json={"leader_id": other["leader_id"]}).is_success
     assert db_session.scalar(select(Approval.actor_id).where(Approval.entity_id == order.id)) == original["leader_id"]

@@ -106,6 +106,8 @@ def janai_cafe_inbound(body: JanAICafeIn, leader: Member = Depends(current_leade
     if not member:
         raise HTTPException(404, "Member not found")
     receiving_group(db, leader.shg_id, body.shg_id, member)
+    if body.intent_override not in ("NEW_ORDER", "FINISHED_WORK"):
+        raise HTTPException(422, "Choose new order or finished work. Report blockers in Production or Orders.")
     outcome = run_intake_pipeline(db, shg_id=leader.shg_id, inbound=inbound)
     db.commit()
     return {

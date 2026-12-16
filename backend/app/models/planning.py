@@ -1,6 +1,8 @@
 """Plan, track, recover entities: Task, TaskDependency, TaskAssignment, Blocker, RecoveryOption, Inventory, MaterialTransaction."""
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, JSON, String, Text
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -76,6 +78,7 @@ class Blocker(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     reported_by_member_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("members.id", ondelete="CASCADE"), nullable=False
     )
+    submitted_by_leader_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     source_message_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("inbound_messages.id", ondelete="SET NULL"), nullable=True
     )
@@ -83,7 +86,7 @@ class Blocker(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     remaining_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="OPEN"
-    )  # OPEN | RECOVERY_APPROVED | RESOLVED
+    )  # OPEN | AWAITING_BUYER | RECOVERY_APPROVED | RESOLVED
 
     recovery_options: Mapped[list["RecoveryOption"]] = relationship(back_populates="blocker")
 
@@ -102,6 +105,20 @@ class RecoveryOption(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     is_selected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     blocker: Mapped[Blocker] = relationship(back_populates="recovery_options")
+
+
+class DeadlineExtension(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """An immutable pair of dates for a single buyer decision."""
+
+    __tablename__ = "deadline_extensions"
+
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    buyer_party_id: Mapped[str] = mapped_column(ForeignKey("parties.id"), index=True)
+    blocker_id: Mapped[str] = mapped_column(ForeignKey("blockers.id", ondelete="CASCADE"), index=True)
+    option_id: Mapped[str] = mapped_column(ForeignKey("recovery_options.id", ondelete="CASCADE"))
+    current_due_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    proposed_due_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")
 
 
 class Inventory(Base, UUIDPrimaryKeyMixin, TimestampMixin):

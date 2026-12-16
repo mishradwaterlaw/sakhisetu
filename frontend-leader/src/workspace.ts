@@ -1,3 +1,13 @@
+export interface ReportableWork {
+  id: string;
+  member_id: string;
+  order_id: string;
+  order_code: string;
+  step_name: string;
+  assigned_units: number;
+  remaining_units: number;
+}
+
 export interface DashboardData {
   shg: { id: string; name: string; village: string; language: string; federation_id?: string | null };
   orders: {
@@ -15,7 +25,7 @@ export interface DashboardData {
   }[];
   quarantined_messages: { id: string; channel: string; raw_text: string | null }[];
   unrouted_messages: { id: string; channel: string; raw_text: string | null }[];
-  open_blockers: { id: string; order_id: string; reason: string; remaining_units: number }[];
+  open_blockers: { id: string; order_id: string; member_name: string; order_code: string; step_name: string | null; reason: string; remaining_units: number }[];
   payout_batches: {
     id: string;
     order_id: string;
@@ -44,6 +54,7 @@ export interface DashboardData {
     name: string;
     workload_preference: string;
     live_status: string;
+    reportable_work: ReportableWork[];
     assigned_units: number;
     passed_units: number;
     unhonored_preference_reason?: string | null;
@@ -108,7 +119,12 @@ export interface OrderDetail {
     id: string;
     selected_member_ids: string[];
   } | null;
+  reportable_work: ReportableWork[];
   blockers?: {
+    assignment_id: string | null;
+    candidates?: { member_id: string; name: string; max_units: number; free_minutes: number }[];
+    extension?: { status: string; proposed_due_date: string } | null;
+    proposed_due_date?: string | null;
     id: string;
     reason: string;
     remaining_units: number;

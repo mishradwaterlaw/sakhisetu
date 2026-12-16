@@ -216,7 +216,7 @@ def test_p0_p1_fixes_blocker_auto_create_reject_draft_and_agent_events(client, d
     assert detail.json()["quality_rotation"] is not None
     assert len(detail.json()["quality_rotation"]["selected_member_ids"]) >= 1
 
-    # Member reports a blocker via JanAI Cafe -> auto-creates Blocker + 2 RecoveryOptions
+    # Cafe no longer accepts blockers. WhatsApp still creates both recovery options.
     member = chosen[0]
     cafe_res = client.post(
         "/api/webhooks/janai-cafe",
@@ -228,8 +228,13 @@ def test_p0_p1_fixes_blocker_auto_create_reject_draft_and_agent_events(client, d
             "member_consented": True,
         },
     )
-    assert cafe_res.status_code == 200
-    assert cafe_res.json()["status"] == "BLOCKER_REPORTED"
+    assert cafe_res.status_code == 422
+    assert not client.get(f"/api/leader/orders/{order.id}").json()["blockers"]
+    response = client.post(
+        "/api/webhooks/whatsapp", headers={"Authorization": "Bearer test-wa"},
+        json={"sender_phone": member.phone_enc, "button_id": "BLOCKER_REPORT", "text": "Belt snapped"},
+    )
+    assert response.json()["status"] == "BLOCKER_REPORTED"
 
     detail_after = client.get(f"/api/leader/orders/{order.id}").json()
     open_blockers = [b for b in detail_after["blockers"] if b["status"] == "OPEN"]

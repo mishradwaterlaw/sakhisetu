@@ -3,7 +3,8 @@ import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Copy, Scale, Trendi
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiFetch } from "../api";
 import { liveStatusKeys, stepLabelKeys, useI18n } from "../i18n";
-import { humanize, type OrderDetail } from "../workspace";
+import { ReportBlockerModal } from "./ReportBlockerModal";
+import { humanize, type DashboardData, type OrderDetail } from "../workspace";
 import { BuyerForm } from "./OnboardBuyer";
 import { Button } from "./ui/button";
 import { Card, CardHeader, CardTitle } from "./ui/card";
@@ -134,17 +135,11 @@ export function ManualOrderForm({
 
 export function LiveMemberTrackingTable({
   rows,
+  onReported,
   loading,
 }: {
-  rows: {
-    member_id: string;
-    name: string;
-    workload_preference: string;
-    live_status: string;
-    assigned_units: number;
-    passed_units: number;
-    unhonored_preference_reason?: string | null;
-  }[];
+  rows: DashboardData["member_live_status"];
+  onReported: (message: string) => void;
   loading?: boolean;
 }) {
   const { t, tData } = useI18n();
@@ -211,7 +206,10 @@ export function LiveMemberTrackingTable({
               {rows.map((r) => (
                 <TableRow key={r.member_id}>
                   <TableCell>
-                    <div className="font-bold">{tData(r.name)}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>{tData(r.name)}</strong>
+                      <ReportBlockerModal name={r.name} assignments={r.reportable_work} onReported={onReported} />
+                    </div>
                     {r.unhonored_preference_reason && (
                       <div className="type-scale-xs text-[var(--status-warning)] mt-0.5">{tData(r.unhonored_preference_reason)}</div>
                     )}

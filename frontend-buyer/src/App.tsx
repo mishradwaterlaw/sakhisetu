@@ -38,6 +38,12 @@ interface BuyerOrderSummary {
   status: string;
   quantity: number;
   due_date: string | null;
+  extension: {
+    id: string;
+    status: "PENDING" | "APPROVED" | "DECLINED" | "CANCELLED";
+    current_due_date: string;
+    proposed_due_date: string;
+  } | null;
   agreed_price_per_unit_inr: number | null;
   rubric_disagreement_risk: boolean;
   total_tasks: number;
@@ -61,11 +67,64 @@ async function read<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(data?.detail || `Unable to load orders (HTTP ${response.status}).`);
   return data;
 }
+function DeliveryRequest({ request, orderId, auth, refresh }: {
+  request: NonNullable<BuyerOrderSummary["extension"]>;
+  orderId: string;
+  auth: Record<string, string>;
+  refresh: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const date = (value: string) => new Date(value).toLocaleDateString(localeTag(lang), {
+    day: "numeric", month: "short", year: "numeric",
+  });
+  async function decide(decision: "APPROVE" | "DECLINE") {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await read(`/api/buyer/orders/${orderId}/extensions/${request.id}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...auth },
+        body: JSON.stringify({ decision }),
+      });
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("retry"));
+      setBusy(false);
+    }
+  }
+  if (request.status === "CANCELLED") return null;
+  if (request.status !== "PENDING") {
+    return <p className="mt-3 font-semibold" role="status">
+      {t(request.status === "APPROVED" ? "extensionApproved" : "extensionDeclined")}
+    </p>;
+  }
+  return (
+    <section className="mt-4 rounded-xl border border-[#ebced8] bg-[#fff7fa] p-4">
+      <h4 className="font-bold text-[#68203b]">{t("extensionTitle")}</h4>
+      <p className="my-2">{t("extensionDates", {
+        current: date(request.current_due_date), proposed: date(request.proposed_due_date),
+      })}</p>
+      <div className="flex flex-wrap gap-2">
+        <button disabled={busy} className="rounded-lg bg-[#7c2d48] px-4 py-3 font-semibold text-white"
+          onClick={() => decide("APPROVE")}>{t("approveDate")}</button>
+        <button disabled={busy} className="rounded-lg border border-[#7c2d48] px-4 py-3 font-semibold"
+          onClick={() => decide("DECLINE")}>{t("keepDate")}</button>
+      </div>
+      {error && <p role="alert" className="mt-2">{error} <button onClick={refresh}>{t("retry")}</button></p>}
+    </section>
+  );
+}
+
 export default function App() {
   const { lang, setLang, t, tData } = useI18n();
   const locale = localeTag(lang);
   const [orders, setOrders] = useState<BuyerOrderSummary[]>([]);
-  const [buyerPartyId, setBuyerPartyId] = useState("");
+  const [token, setToken] = useState("");
+  const [auth, setAuth] = useState<Record<string, string>>({});
+  const [signIn, setSignIn] = useState(false);
   const [revisedOffers, setRevisedOffers] = useState<Record<string, string>>({});
   const [offerMsg, setOfferMsg] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -76,18 +135,29 @@ export default function App() {
     let active = true;
     setLoading(true);
     setError("");
-    read<{ buyer_party_id: string }>("/api/bootstrap", { method: "POST" })
-      .then((boot) => {
-        if (active) setBuyerPartyId(boot.buyer_party_id);
-        return read<{ orders: BuyerOrderSummary[] }>("/api/buyer/orders", {
-          headers: { "X-Buyer-Party-Id": boot.buyer_party_id },
-        });
-      })
+    async function loadOrders() {
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      } else {
+        const boot = await read<{ buyer_party_id: string }>("/api/bootstrap", { method: "POST" });
+        headers["X-Buyer-Party-Id"] = boot.buyer_party_id;
+      }
+      const result = await read<{ orders: BuyerOrderSummary[] }>("/api/buyer/orders", { headers });
+      if (active) {
+        setAuth(headers);
+        setSignIn(false);
+      }
+      return result;
+    }
+    loadOrders()
       .then((data) => {
         if (active) setOrders(data.orders);
       })
       .catch((err) => {
-        if (active) setError(err.message);
+        if (!active) return;
+        if (token || err.message === "Demo unavailable") setSignIn(true);
+        if (err.message !== "Demo unavailable") setError(err.message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -95,7 +165,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [revision, token]);
   const visible = orders.filter((o) =>
     (o.order_code + " " + o.shg_name).toLowerCase().includes(term.trim().toLowerCase()),
   );
@@ -155,6 +225,21 @@ export default function App() {
           <div className="buyer-state" aria-busy="true">
             {t("loadingOrders")}
           </div>
+        ) : signIn ? (
+          <form className="buyer-state" onSubmit={(event) => {
+            event.preventDefault();
+            const value = String(new FormData(event.currentTarget).get("token") ?? "").trim();
+            if (!value) return;
+            setToken(value);
+            setRevision((v) => v + 1);
+          }}>
+            <label className="grid gap-2 font-semibold">
+              {t("buyerToken")}
+              <input required name="token" type="password" autoComplete="off" className="rounded-lg border p-2" />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <button type="submit">{t("viewOrders")}</button>
+          </form>
         ) : error ? (
           <div className="buyer-state" role="alert">
             <AlertCircle />
@@ -163,6 +248,15 @@ export default function App() {
           </div>
         ) : (
           <>
+            {token && <button className="mb-3 underline" onClick={() => {
+              setAuth({});
+              setToken("");
+              setOrders([]);
+              setTerm("");
+              setOfferMsg({});
+              setRevisedOffers({});
+              setSignIn(true);
+            }}>{t("signOut")}</button>}
             <div className="summary-grid">
               {[
                 { label: t("totalOrders"), value: orders.length, icon: Package, tone: "rose" },
@@ -251,6 +345,8 @@ export default function App() {
                         </dd>
                       </div>
                     </dl>
+                    {o.extension && <DeliveryRequest request={o.extension} orderId={o.order_id}
+                      auth={auth} refresh={() => setRevision((v) => v + 1)} />}
                     <div className="progress-header">
                       <span>{t("milestoneProgress")}</span>
                       <strong>
@@ -294,7 +390,7 @@ export default function App() {
                               method: "POST",
                               headers: {
                                 "Content-Type": "application/json",
-                                "X-Buyer-Party-Id": buyerPartyId,
+                                ...auth,
                               },
                               body: JSON.stringify({ offered_price_per_unit_inr: priceVal }),
                             });

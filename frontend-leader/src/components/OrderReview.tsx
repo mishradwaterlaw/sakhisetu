@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, Check, ChevronDown, ChevronUp, IndianRupee, Minus, Package, Plus } from "lucide-react";
 import { apiFetch } from "../api";
-import { formatSolverExplanation, localeTag, useI18n, type TranslationKey } from "../i18n";
+import { formatSolverExplanation, localeTag, stepLabelKeys, useI18n, type TranslationKey } from "../i18n";
 import {
   dateLabel,
   humanize,
@@ -23,6 +23,8 @@ import {
 } from "./ui/dialog";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
 import { SideBySideQCQueue, SupplierAndCounterOfferPanel } from "./LeaderPanels";
+import { RecoveryActions, isActiveBlocker } from "./RecoveryActions";
+import { ReportBlockerModal } from "./ReportBlockerModal";
 import { StatusBadge } from "./StatusBadge";
 
 export function OrderReview({
@@ -100,11 +102,13 @@ export function OrderReview({
     offered_price: "fieldOfferedPrice",
     due_date: "fieldDueDate",
   };
-  const stepLabelKeys: Record<string, TranslationKey> = {
-    cut: "stepCut",
-    stitch: "stepStitch",
-    check_and_pack: "stepCheckAndPack",
-  };
+  function assignmentLabel(id: string | null) {
+    const assignment = orderDetail?.assignments.find((a) => a.id === id);
+    if (!assignment) return "";
+    const step = orderDetail?.tasks?.find((task) => task.id === assignment.task_id)?.step_name;
+    const taskLabel = step && (stepLabelKeys[step] ? t(stepLabelKeys[step]) : humanize(step));
+    return [tData(assignment.member_name), taskLabel].filter(Boolean).join(" · ");
+  }
 
   function displayField(field: OrderDetail["extracted_fields"][number]) {
     if (!field.extracted_value) return t("missing");
@@ -549,7 +553,7 @@ export function OrderReview({
               "ALLOCATION_PROPOSED",
             ].includes(orderDetail.order.status);
             const canEdit = orderDetail.order.status === "ALLOCATION_PROPOSED";
-            const visibleAssignments = orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN");
+            const visibleAssignments = orderDetail.assignments.filter((a) => a.status !== "OVERRIDDEN" && a.status !== "REASSIGNED");
 
             if (isProductionOrLater) {
               return (
@@ -570,6 +574,8 @@ export function OrderReview({
                       </TableHeader>
                       <tbody>
                         {visibleAssignments.map((a) => {
+                          const work = orderDetail.reportable_work.find((w) => w.id === a.id);
+                          const blocked = orderDetail.blockers?.some((b) => b.assignment_id === a.id && isActiveBlocker(b));
                           const task = (orderDetail.tasks || []).find((tk) => tk.id === a.task_id);
                           const stepName = task
                             ? stepLabelKeys[task.step_name]
@@ -579,7 +585,13 @@ export function OrderReview({
                           return (
                             <TableRow key={a.id}>
                               <TableCell className="font-semibold">{stepName}</TableCell>
-                              <TableCell className="font-bold">{tData(a.member_name)}</TableCell>
+                              <TableCell>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <strong>{tData(a.member_name)}</strong>
+                                  {work && <ReportBlockerModal name={a.member_name} assignments={[work]} onReported={refresh} />}
+                                  {blocked && <span className="text-[var(--status-danger)]">{t("liveBLOCKED")}</span>}
+                                </div>
+                              </TableCell>
                               <TableCell>{a.assigned_units}{t("unitsShort")}</TableCell>
                               <TableCell>{a.passed_units}{t("unitsShort")}</TableCell>
                               <TableCell>{a.estimated_minutes}{t("minutesShort")}</TableCell>
@@ -970,45 +982,23 @@ export function OrderReview({
             />
           )}
 
-          {(orderDetail.blockers || []).filter((b) => b.status === "OPEN").length > 0 && (
+          {(orderDetail.blockers || []).some(isActiveBlocker) && (
             <div className="space-y-2">
               <div className="type-scale-xs uppercase text-[var(--status-danger)] font-bold">
                 {t("openBlockersRecovery")}
               </div>
               {(orderDetail.blockers || [])
-                .filter((b) => b.status === "OPEN")
+                .filter(isActiveBlocker)
                 .map((b) => (
                   <div
                     key={b.id}
                     className="rounded border border-[var(--status-danger)] bg-[var(--status-danger-bg)] p-2.5 type-scale-xs space-y-2"
                   >
                     <div className="font-bold">
+                      <div>{assignmentLabel(b.assignment_id)}</div>
                       {tData(b.reason)} ({t("unitsRemaining", { count: b.remaining_units })})
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {b.options.map((opt, idx) => {
-                        const letter = idx === 0 ? "A" : "B";
-                        return (
-                          <Button
-                            key={opt.id}
-                            variant="approvalGate"
-                            onClick={() =>
-                              runAction(async () => {
-                                await apiFetch(`/api/leader/blockers/${b.id}/approve-recovery`, {
-                                  method: "POST",
-                                  body: JSON.stringify({
-
-                                    recovery_option_id: opt.id,
-                                  }),
-                                });
-                              }, t("recoveryOptionApproved", { letter }))
-                            }
-                          >
-                            {t("approveOption", { letter, summary: tData(opt.summary) })}
-                          </Button>
-                        );
-                      })}
-                    </div>
+                    <RecoveryActions key={b.assignment_id + b.status} blocker={b} refresh={refresh} />
                   </div>
                 ))}
             </div>

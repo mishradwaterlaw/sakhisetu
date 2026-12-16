@@ -114,6 +114,15 @@ TRANSITIONS: dict[tuple[str, str, str], TransitionSpec] = {
         "order", "QC_PENDING", "QC_CLEARED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("REVIEW_COMMITTEE", "LEADER")
     ),
     # Blocker / Recovery lifecycle
+    ("blocker", "OPEN", "OPEN"): TransitionSpec(
+        "blocker", "OPEN", "OPEN", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),  # Partial handoff with more affected units outstanding
+    ("blocker", "OPEN", "AWAITING_BUYER"): TransitionSpec(
+        "blocker", "OPEN", "AWAITING_BUYER", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
+    ),
+    ("blocker", "AWAITING_BUYER", "RECOVERY_APPROVED"): TransitionSpec(
+        "blocker", "AWAITING_BUYER", "RECOVERY_APPROVED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("BUYER",)
+    ),
     ("blocker", "OPEN", "RECOVERY_APPROVED"): TransitionSpec(
         "blocker", "OPEN", "RECOVERY_APPROVED", TransitionKind.EXPLICIT_APPROVAL_REQUIRED, ("LEADER",)
     ),

@@ -22,8 +22,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { apiFetch } from "./api";
-import { LANGUAGES, type Language, type TranslationKey, useI18n } from "./i18n";
-import { type DashboardData, type Order, type Page, money } from "./workspace";
+import { LANGUAGES, stepLabelKeys, type Language, type TranslationKey, useI18n } from "./i18n";
+import { type DashboardData, type Order, type Page, humanize, money } from "./workspace";
 import { Overview } from "./components/Overview";
 import { Orders } from "./components/Orders";
 import { Communications } from "./components/Communications";
@@ -380,7 +380,7 @@ export default function App({ leaderId, groupId, onLogout }: { leaderId: string;
                         <p>{t("productionSubtitle")}</p>
                       </div>
                     </div>
-                    <LiveMemberTrackingTable rows={dash.member_live_status} />
+                    <LiveMemberTrackingTable rows={dash.member_live_status} onReported={afterChange} />
                     <Card>
                       <div className="panel-heading">
                         <h2>
@@ -395,7 +395,12 @@ export default function App({ leaderId, groupId, onLogout }: { leaderId: string;
                             onClick={() => navigate("orders", b.order_id)}
                             className="data-row"
                           >
-                            <span>{tData(b.reason)}</span>
+                            <span className="min-w-0 flex-1 break-words">
+                              <strong className="block">{tData(b.member_name)} · {b.order_code}
+                                {b.step_name && ` · ${stepLabelKeys[b.step_name] ? t(stepLabelKeys[b.step_name]) : humanize(b.step_name)}`}
+                              </strong>
+                              {tData(b.reason)}
+                            </span>
                             <small>{t("unitsRemaining", { count: b.remaining_units })}</small>
                             <ChevronRight />
                           </button>

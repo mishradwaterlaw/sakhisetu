@@ -4,6 +4,8 @@ Queries ONLY `buyer_order_summary_v` (or explicit group-level aggregate columns)
 Structurally incapable of exposing individual member identities, assignments, or compensation.
 """
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select, text
@@ -13,6 +15,10 @@ from app.api.deps import ActorContext, require_buyer_actor
 from app.database import get_db
 from app.models.intake import ExtractedField, Order
 from app.models.pricing import QuoteCheck
+from app.models.planning import DeadlineExtension
+from app.services.recovery import (
+    RecoveryConflict, commit_recovery, decide_extension, extension_summary, latest_extension,
+)
 from app.services.state_machine import StateTransitionError, get_transition_spec
 
 router = APIRouter(prefix="/api/buyer", tags=["buyer"])
@@ -69,6 +75,7 @@ def list_buyer_orders(
     for r in rows:
         item = dict(r)
         item["pricing_breakdown"] = _latest_pricing_for_order(db, item["order_id"])
+        item["extension"] = extension_summary(latest_extension(db, item["order_id"], buyer_id=actor.party_id))
         orders.append(item)
     return {"buyer_party_id": actor.party_id, "orders": orders}
 
@@ -108,7 +115,34 @@ def get_buyer_order_detail(
         raise HTTPException(status_code=404, detail="Order not found for this buyer")
     item = dict(row)
     item["pricing_breakdown"] = _latest_pricing_for_order(db, item["order_id"])
+    item["extension"] = extension_summary(latest_extension(db, order_id, buyer_id=actor.party_id))
     return item
+
+
+class ExtensionDecision(BaseModel):
+    decision: Literal["APPROVE", "DECLINE"]
+
+
+@router.post("/orders/{order_id}/extensions/{request_id}/decision")
+def decide_delivery_date(
+    order_id: str, request_id: str, body: ExtensionDecision,
+    actor: ActorContext = Depends(require_buyer_actor), db: Session = Depends(get_db),
+):
+    order = db.get(Order, order_id, with_for_update=True, populate_existing=True)
+    if not order or order.buyer_party_id != actor.party_id or (actor.shg_id and order.shg_id != actor.shg_id):
+        raise HTTPException(404, "Order not found for this buyer")
+    request = db.scalar(select(DeadlineExtension).where(
+        DeadlineExtension.id == request_id, DeadlineExtension.order_id == order_id,
+        DeadlineExtension.buyer_party_id == actor.party_id,
+    ).with_for_update())
+    if not request:
+        raise HTTPException(404, "Delivery request not found")
+    try:
+        blocker = decide_extension(db, order, request, actor.actor_id, body.decision)
+    except RecoveryConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    commit_recovery(db, blocker, [])
+    return {"extension": extension_summary(request), "due_date": order.due_date}
 
 
 class BuyerRevisedOfferBody(BaseModel):
